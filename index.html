@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تشخيص مشاكل الخرسانة — مسار الحرارة</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <span class="mark">ح</span>
+      <div>
+        <b>تشخيص مشاكل الخرسانة</b>
+        <small>مسار الحرارة — نسخة ٠٫١</small>
+      </div>
+    </div>
+    <span class="tag">تشخيص مش سجل</span>
+  </div>
+</header>
+
+<main>
+  <section class="card intro">
+    <p>المسار ده بياخد قراءات الموقع والحسابات المنشورة ويطلع: <b>إيه المشكلة المتوقعة</b>، <b>الرقم اللي تتأكد منه في الموقع</b>، <b>التصحيح</b>، و<b>المصدر</b>. كل رقم مكتوب جنبه مصدره، وأي رقم تقديري مكتوب عليه «تقدير» مش «مطابق».</p>
+  </section>
+
+  <section class="card">
+    <h2>١. الجو في الموقع</h2>
+    <div class="grid2">
+      <div><label for="ta">حرارة الجو °م</label><input id="ta" inputmode="decimal" value="38"></div>
+      <div><label for="rh">الرطوبة النسبية ٪</label><input id="rh" inputmode="decimal" value="25"></div>
+      <div><label for="wind">سرعة الرياح كم/س</label><input id="wind" inputmode="decimal" value="20"></div>
+      <div><label for="haul">زمن النقل (دقيقة)</label><input id="haul" inputmode="decimal" value="45"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>٢. حرارة المكوّنات والرطوبة</h2>
+    <div class="grid2">
+      <div><label for="tAgg">حرارة الركام °م</label><input id="tAgg" inputmode="decimal" value="42"></div>
+      <div><label for="tCem">حرارة الأسمنت °م</label><input id="tCem" inputmode="decimal" value="55"></div>
+      <div><label for="tWat">حرارة المية °م</label><input id="tWat" inputmode="decimal" value="30"></div>
+      <div><label for="moist">رطوبة الركام ٪</label><input id="moist" inputmode="decimal" value="2"></div>
+      <div><label for="ice">تلج كجم/م³</label><input id="ice" inputmode="decimal" value="0"></div>
+      <div><label for="tMeas">حرارة الخرسانة المقاسة °م <span class="hint">(اختياري)</span></label><input id="tMeas" inputmode="decimal" value=""></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>٣. كميات الخلطة لكل م³</h2>
+    <div class="grid2">
+      <div><label for="mCem">أسمنت كجم</label><input id="mCem" inputmode="decimal" value="400"></div>
+      <div><label for="mWat">مية لتر</label><input id="mWat" inputmode="decimal" value="175"></div>
+      <div><label for="mSand">رمل كجم</label><input id="mSand" inputmode="decimal" value="700"></div>
+      <div><label for="mGrav">ركام كجم</label><input id="mGrav" inputmode="decimal" value="1100"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>٤. الهبوط في الموقع</h2>
+    <div class="grid2">
+      <div><label for="slumpIn">الهبوط عند المحطة سم</label><input id="slumpIn" inputmode="decimal" value="12"></div>
+      <div><label for="slumpOut">الهبوط عند الاستلام سم</label><input id="slumpOut" inputmode="decimal" value="6"></div>
+    </div>
+  </section>
+
+  <section id="out" class="out"></section>
+
+  <section class="card refs">
+    <h2>المصادر المستخدمة</h2>
+    <ul>
+      <li><b>معادلة حرارة الخلط الموزونة</b> — ٠٫٢٢ للركام والأسمنت، والثلج بحرارة انصهاره. نفس المعادلة اللي في ACI 305R ملحق أ (تقدير حرارة الخرسانة الطازجة، ومع التلج).</li>
+      <li><b>معادلة معدل التبخر (منزل)</b> — <span dir="ltr" class="eq">E = 5&#215;10<sup>&#8722;6</sup> &#215; [ (Tc + 18)<sup>2.5</sup> &#8722; r (Ta + 18)<sup>2.5</sup> ] &#215; (V + 4)</span> كجم/م²/ساعة، حيث Tc حرارة سطح الخرسانة °م، وTa حرارة الجو °م، وr الرطوبة النسبية ككسر عشري، وV سرعة الرياح كم/س. المصدر: ACI 305R قسم ٤٫٢ (تقدير معدل التبخر).</li>
+      <li><b>المشاكل المتوقعة في الطقس الحار</b> — ACI 305R قسم ٣٫١: زيادة الطلب على المية، زيادة معدل فقد الهبوط، زيادة معدل الشك، ميل أكبر للشقوق اللدنة والحرارية، صعوبة ضبط الهواء المحبوس، مقاومة أقل لو زادت المية.</li>
+      <li><b>حدود المعادلة</b> — المعادلة بتحسب التبخر من <b>سطح مية حر</b> (FHWA-HRT-05-038 بيوصف النموجراف اللي في ACI 305R/308 بنفس الوصف)، وطريقة ACI 305R الأصلية بتحكم بمقارنة معدل التبخر بمعدل <b>النزف (bleeding)</b> في الخلطة نفسها. يعني الرقم هنا مؤشر تحذير مبكر، مش حكم نهائي على الخلطة.</li>
+      <li><b>التصحيحات</b> — ACI 305R قسم ٣٫٣ وملحق ب: تقليل وضبط حرارة الخرسانة الطازجة، تقصير النقل والصب، تبريد المية أو التلج، تبريد الركام، اختيار إضافات مناسبة، الصب ليلًا، حماية السطح من فقد المية.</li>
+    </ul>
+    <p class="fine">حدود مستخدمة في التشخيص: حرارة الخرسانة 35 °م، ومعدل التبخر 1.0 كجم/م²/ساعة — الاتنين حدود المشرف/المواصفة، مش أرقام من الكود نفسه. نص الكود لسه مش محمّل عندنا، فالمسار بيسمّي القسم والموضوع ومش بينقل نص البند.</p>
+  </section>
+</main>
+
+<footer class="foot">نسخة ٠٫١ — مسار الحرارة. أي رقم تقديري مكتوب عليه «تقدير»، وعلامة المطابقة بتظهر بس للأرقام المقاسة أو المحسوبة من معادلة منشورة.</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
