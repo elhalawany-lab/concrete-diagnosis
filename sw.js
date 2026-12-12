@@ -1,6 +1,6 @@
 /* تشخيص مشاكل الخرسانة — service worker
    app shell مخزّن للعمل أوفلاين. غيّر رقم CACHE مع كل نشرة عشان التحديث يظهر. */
-const CACHE = 'cdx-v0.8.1';
+const CACHE = 'cdx-v0.8.2';
 const ASSETS = [
   './',
   'index.html',
@@ -12,7 +12,16 @@ const ASSETS = [
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE)
-      .then(function (c) { return c.addAll(ASSETS); })
+      .then(function (c) {
+        /* كل ملف يتجاب من الشبكة مش من كاش المتصفح، عشان النسخة القديمة ما تتخزنش تحت اسم كاش جديد */
+        return Promise.all(ASSETS.map(function (u) {
+          var abs = new URL(u, self.registration.scope).href;
+          return fetch(new Request(abs, { cache: 'reload' })).then(function (res) {
+            if (!res || !res.ok) { throw new Error('asset failed: ' + u); }
+            return c.put(abs, res);
+          });
+        }));
+      })
       .then(function () { return self.skipWaiting(); })
   );
 });
