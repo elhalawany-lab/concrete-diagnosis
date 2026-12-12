@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.3';
+  var APP_VER = 'v0.4';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -484,7 +484,8 @@
     groups: [
       { t: L('التصميم', 'Design'), f: ['c2Fc', 'c2Type'] },
       { t: L('آخر ٣ نتائج مقاومة (كجم/سم²)', 'Last three strength results (kg/cm²)'), f: ['c2R1', 'c2R2', 'c2R3'] },
-      { t: L('ظروف التنفيذ', 'Execution conditions'), f: ['c2Age', 'c2Wc', 'c2Cure'] }
+      { t: L('ظروف التنفيذ', 'Execution conditions'), f: ['c2Age', 'c2Conf', 'c2Wc', 'c2Cure'] },
+      { t: L('تقدير ٢٨ يوم (مش حكم)', '28-day estimate (not a verdict)'), f: ['eCem', 'eGrade', 'eR7'] }
     ],
     fields: {
       c2Fc: { l: L('المقاومة المطلوبة f\'c كجم/سم²', 'Specified f\'c kg/cm²'), d: '300' },
@@ -495,7 +496,10 @@
       c2Age: { l: L('العمر عند الاختبار', 'Test age'), type: 'sel', d: '28', opts: [{ v: '28', l: L('٢٨ يوم — مؤكد', '28 days - confirmed') }, { v: 'other', l: L('عمر تاني / غير مؤكد', 'other / not confirmed') }] },
       c2Conf: { l: L('النتائج دي إيه؟', 'What are these results?'), type: 'sel', d: 'no', opts: [{ v: 'yes', l: L('متوسط ٣ اختبارات أسطوانية متتالية', 'average of three consecutive cylinder tests') }, { v: 'no', l: L('عينات فردية / مش متأكد', 'individual specimens / not confirmed') }] },
       c2Wc: { l: L('نسبة م/أ', 'w/cm'), d: '0.49' },
-      c2Cure: { l: L('المعالجة', 'Curing'), type: 'sel', d: 'wet', opts: [{ v: 'wet', l: L('معالجة مية', 'water curing') }, { v: 'compound', l: L('مركب معالجة', 'curing compound') }, { v: 'none', l: L('مفيش', 'none') }] }
+      c2Cure: { l: L('المعالجة', 'Curing'), type: 'sel', d: 'wet', opts: [{ v: 'wet', l: L('معالجة مية', 'water curing') }, { v: 'compound', l: L('مركب معالجة', 'curing compound') }, { v: 'none', l: L('مفيش', 'none') }] },
+      eCem: { l: L('محتوى الأسمنت كجم/م³', 'Cement content kg/m³'), d: '350' },
+      eGrade: { l: L('درجة الأسمنت (MPa)', 'Cement grade (MPa)'), type: 'sel', d: '42.5', opts: [{ v: '32.5', l: '32.5' }, { v: '42.5', l: '42.5' }, { v: '52.5', l: '52.5' }] },
+      eR7: { l: L('مقاومة ٧ يوم مقاسة (MPa)', 'Measured 7-day strength (MPa)'), d: '', hint: L('اختياري — للمعادلة التانية بس', 'optional - second method only') }
     },
     compute: function (v) {
       var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
@@ -559,7 +563,7 @@
       out.rows.push({ n: L('العمر عند الاختبار', 'Test age'), v: v.c2Age === '28' ? L('٢٨ يوم — مؤكد', '28 days - confirmed') : L('غير مؤكد', 'not confirmed'), s: L('من سجل الاختبار', 'from the test record'), tag: v.c2Age === '28' ? 'meas' : 'unv' });
       return out;
     },
-    refs: [L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength results'), L('ACI 318-19 §26.12.6.1 — العينات القلبية (85٪ / 75٪)', 'ACI 318-19 26.12.6.1 - cores (85% / 75%)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ACI 308R — المعالجة', 'ACI 308R - curing'), L('ECP 203 — مش متحقق عندنا (الكود مش محمّل)', 'ECP 203 - not verified here (code not loaded)')]
+    refs: [L('Dreux–Gorisse — معادلة Bolomey f = K(C/W − 0.5) مع K = G′ × σ′c (تقدير ٢٨ يوم)', 'Dreux-Gorisse - Bolomey f = K(C/W - 0.5) with K = G\' x sigma\'c (28-day estimate)'), L('ACI 209R-92 جدول ٢٫٢٫١ — نمو المقاومة بالعمر (معامل ٧ ← ٢٨ يوم)', 'ACI 209R-92 Table 2.2.1 - strength gain with age (7 -> 28 day factor)'), L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength results'), L('ACI 318-19 §26.12.6.1 — العينات القلبية (85٪ / 75٪)', 'ACI 318-19 26.12.6.1 - cores (85% / 75%)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ACI 308R — المعالجة', 'ACI 308R - curing'), L('ECP 203 — مش متحقق عندنا (الكود مش محمّل)', 'ECP 203 - not verified here (code not loaded)')]
   });
 
   /* ===== ٦) فك الشدة ===== */
@@ -714,13 +718,81 @@
     });
   }
 
+  /* ---------- تقدير ٢٨ يوم ---------- */
+  // Bolomey (Dreux-Gorisse): f28 = K * (C/W - 0.5), K = G' * sigma'c
+  var EST_G = 0.50, EST_G_LO = 0.45, EST_G_HI = 0.55;      // جدول ٤: ركام bonne/courante، Dmax ٢٠–٣١٫٥ مم
+  var EST_SC = { '32.5': 45, '42.5': 55, '52.5': 60 };      // جدول ٢: الدرجة -> الكلاس الحقيقي (52.5 = «> 60»، بناخد ٦٠ حد أدنى)
+  // ACI 209R-92 جدول ٢٫٢٫١: f(t)=t/(a+bt)، معالجة مية. ٧ يوم: Type I (4.0/0.85) وType III (2.3/0.92)
+  var EST_F7 = (4.0 + 0.85 * 7) / 7;          // 1.4214
+  var EST_F7_LO = (2.3 + 0.92 * 7) / 7;       // 1.2486
+
+  function ltr(x) { return '\u2066' + x + '\u2069'; }
+  function rng(a, b, u) { return a + '\u2011' + b + (u ? '\u00a0' + u : ''); }
+  function estMiss(what) { return '<div class="note empty" style="grid-column:1/-1"><b>' + esc(L('مش قادر يقدّر', 'cannot estimate')) + '</b> — ' + esc(what) + '</div>'; }
+  function estKpi(big, label) {
+    return '<div class="kpi"><div class="big grey">' + esc(big) + '</div><small>' + esc(label) + '</small></div>';
+  }
+
+  function estBlock(v) {
+    var h = '<section class="card"><h2>' + esc(L('تقدير ٢٨ يوم', '28-day estimate')) + ' <span class="hint">' + esc(L('(تقدير مش حكم)', '(an estimate, not a verdict)')) + '</span></h2>';
+    var rows = [];
+
+    // (١) من الخلطة
+    var miss1 = [];
+    if (v.c2Wc == null || v.c2Wc <= 0) miss1.push(L('نسبة م/أ', 'w/c'));
+    if (v.eCem == null || v.eCem <= 0) miss1.push(L('محتوى الأسمنت كجم/م³', 'cement content kg/m3'));
+    var sc = EST_SC[v.eGrade] || EST_SC['42.5'];
+    var cw = (v.c2Wc != null && v.c2Wc > 0) ? 1 / v.c2Wc : null;
+    h += '<div class="kpis">';
+    if (miss1.length) {
+      h += estMiss(L('من الخلطة — ناقص: ', 'from the mix - missing: ') + miss1.join(' · '));
+    } else if (cw == null || cw - 0.5 <= 0) {
+      h += estMiss(L('من الخلطة — نسبة م/أ مش منطقية', 'from the mix - w/c not plausible'));
+    } else {
+      var kMid = EST_G * sc, f28 = kMid * (cw - 0.5);
+      var lo1 = EST_G_LO * sc * (cw - 0.5), hi1 = EST_G_HI * sc * (cw - 0.5);
+      h += estKpi(f(f28, 1) + ' MPa', L('تقدير من الخلطة — النطاق ', 'from the mix - range ') + ltr(rng(f(lo1, 1), f(hi1, 1), 'MPa')));
+      rows.push([L('σ′c من الدرجة ', 'sigma c from grade ') + v.eGrade, f(sc, 1) + ' MPa', 'est']);
+      rows.push(['G′', f(EST_G, 2), 'est']);
+      rows.push([L('نطاق G′', 'G-prime range'), ltr(rng(f(EST_G_LO, 2), f(EST_G_HI, 2), '')), 'est']);
+      rows.push(['K = G′ × σ′c', f(kMid, 1) + ' MPa', 'est']);
+      rows.push([L('ماء الخلط', 'Mixing water'), f(v.eCem * v.c2Wc, 1) + L(' كجم/م³', ' kg/m3'), 'est']);
+      rows.push(['C/W', f(cw, 2), 'est']);
+      rows.push([L('الناتج', 'Result'), f(f28, 1) + ' MPa', 'est']);
+      rows.push([L('النطاق', 'Range'), ltr(rng(f(lo1, 1), f(hi1, 1), 'MPa')), 'est']);
+    }
+
+    // (٢) من نتيجة ٧ يوم
+    if (v.eR7 == null || v.eR7 <= 0) {
+      h += estMiss(L('من ٧ يوم — ناقص: مقاومة ٧ يوم مقاسة (MPa)', 'from 7 days - missing: measured 7-day strength (MPa)'));
+    } else {
+      var e28 = v.eR7 * EST_F7, elo = v.eR7 * EST_F7_LO, ehi = v.eR7 * EST_F7;
+      h += estKpi(f(e28, 1) + ' MPa', L('تقدير من ٧ يوم — النطاق ', 'from 7 days - range ') + ltr(rng(f(elo, 1), f(ehi, 1), 'MPa')));
+      rows.push([L('f₇ المقاسة', 'Measured f7'), f(v.eR7, 1) + ' MPa', 'meas']);
+      rows.push([L('معامل النمو المستخدم ', 'Growth factor used ') + ltr('(ACI 209R-92)'), f(EST_F7, 2), 'est']);
+      rows.push([L('النطاق', 'Range'), ltr(rng(f(elo, 1), f(ehi, 1), 'MPa')), 'est']);
+    }
+    h += '</div>';
+
+    if (rows.length) {
+      h += '<div class="tbl"><table><tbody>' + rows.map(function (r) {
+        var tag = r[2] === 'meas' ? pill(TAGLAB.meas, 'green') : pill(TAGLAB.est, 'amber');
+        return '<tr><th>' + esc(r[0]) + '</th><td class="v">' + esc(r[1]) + '</td><td class="tagcell">' + tag + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+    h += '<div class="note"><b>' + esc(L('المعادلة', 'Equation')) + ':</b> <span dir="ltr" style="display:inline-block">' + esc('f = K × (C/W − 0.5) , K = G′ × σ′c') + '</span><br>'
+      + esc(L('التقدير ده مش حكم، ومش بيدخل مقارنة مع المقاومة المطلوبة — الحكم على النتائج المقاسة بس. المصادر في تبويب «المفاتيح».', 'This estimate is not a verdict and never enters a comparison with the specified strength - the verdict is on measured results only. Sources are in the Key tab.')) + '</div>';
+    return h + '</section>';
+  }
+
   function drawOut(p) {
     var v = readVals(p), r;
     var missing = (p.essentials || []).filter(function (k) { return v[k] == null; });
     if (p.id === 'strip' && v.r2Signs && v.r2Signs !== 'none') { missing = []; }
+    var estH = p.id === 'strength' ? estBlock(v) : '';
     if (missing.length) {
       $('out').innerHTML = '<div class="note empty"><b>' + L('دخل الأرقام دي الأول: ', 'Enter these first: ') + '</b>'
-        + missing.map(function (k) { return esc(p.fields[k].l); }).join(' · ') + '</div>';
+        + missing.map(function (k) { return esc(p.fields[k].l); }).join(' · ') + '</div>' + estH;
       return;
     }
     try { r = p.compute(v); } catch (e) { r = null; }
@@ -750,6 +822,7 @@
     }).join('') + '</tbody></table></div>';
 
     (r.notes || []).forEach(function (nt) { if (nt && nt.t) h += '<div class="note">' + esc(nt.t) + '</div>'; });
+    h += estH;
 
     $('out').innerHTML = h;
   }
@@ -768,6 +841,8 @@
       + '<tr><th>' + L('محسوب', 'calculated') + '</th><td class="v">' + L('حساب من مدخلاتك بمعادلة منشورة.', 'computed from your inputs with a published equation.') + '</td></tr>'
       + '<tr><th>' + L('تقدير', 'estimate') + '</th><td class="v">' + L('مدخلات لسه مش مقاسة في الصبة.', 'inputs not measured on the pour.') + '</td></tr>'
       + '<tr><th>' + L('كود', 'code') + '</th><td class="v">' + L('حد مقتبس ببنده من ACI أو ASTM.', 'a limit quoted with its clause from ACI or ASTM.') + '</td></tr>'
+      + '<tr><th>' + L('K في Bolomey', 'Bolomey K') + '</th><td class="v">' + L('K = G′ × σ′c. σ′c من درجة الأسمنت (جدول ٢ عند Dreux–Gorisse): 32.5 ← 45، 42.5 ← 55، 52.5 ← 60 ميجاباسكال (والجدول بيقول «> 60»، فبناخد ٦٠ حد أدنى). G′ = ٠٫٥٠ لركام bonne/courante وDmax ٢٠–٣١٫٥ مم، والنطاق ٠٫٤٥–٠٫٥٥ من جدول ٤. المصدر: Dreux–Gorisse، «Formulation du béton» (نشرة مقرر، جامعة باتنة ٢).', 'K = G\' x sigma\'c. sigma\'c comes from the cement grade (Table 2 in Dreux-Gorisse): 32.5 -> 45, 42.5 -> 55, 52.5 -> 60 MPa (the table says "> 60", so 60 is taken as a minimum). G\' = 0.50 for bonne/courante aggregate with Dmax 20-31.5 mm, range 0.45-0.55 from Table 4. Source: Dreux-Gorisse, Formulation du beton (course handout, University of Batna 2).') + '</td></tr>'
+      + '<tr><th>' + L('معامل ٧ ← ٢٨ يوم', '7 -> 28 day factor') + '</th><td class="v">' + L('١٫٤٢ من ACI 209R-92 جدول ٢٫٢٫١: f(t) = t/(a + b·t) بمعالجة مية، Type I (a = 4.0، b = 0.85) ← f28 = f7 × 1.42. النطاق ١٫٢٥–١٫٤٢ بيغطي Type III (a = 2.3، b = 0.92) من نفس الجدول. المصدر: ACI 209R-92 عبر توثيق WSDOT PGSuper (Time-Dependent Material Models).', '1.42 from ACI 209R-92 Table 2.2.1: f(t) = t/(a + b*t) for moist curing, Type I (a = 4.0, b = 0.85) -> f28 = f7 x 1.42. The 1.25-1.42 range covers Type III (a = 2.3, b = 0.92) from the same table. Source: ACI 209R-92 via WSDOT PGSuper documentation (Time-Dependent Material Models).') + '</td></tr>'
       + '<tr><th>UNVERIFIED</th><td class="v">' + L('قيمة من مواصفتك أو نشرة منتج، لسه مش متأكدة من مصدر رسمي عندنا.', 'a value from your specification or a product sheet, not yet confirmed against an official source here.') + '</td></tr>'
       + '</tbody></table></div>'
       + '<div class="note">' + L('نص بنود الكود مش محمّل: بنسمّي القسم والموضوع ومش بننقل نص البند. قيم ECP 203 بتتدخل بإيدك ومعلّمة UNVERIFIED لحد ما الكود يتحمل، وأي فرق بين ACI وECP بيتقال صريح في المسار.', 'Code clause text is not loaded: we name the section and topic and do not quote the clause. ECP 203 values are entered by you and marked UNVERIFIED until the code is loaded, and any ACI-vs-ECP difference is stated explicitly in the path.') + '</div>'
@@ -779,11 +854,11 @@
     document.documentElement.lang = S.lang;
     document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
     $('appName').textContent = L('تشخيص مشاكل الخرسانة', 'Concrete Diagnosis');
-    $('appSub').textContent = L('نسخة ٠٫٣ — ستة مسارات تشخيص', 'v0.3 - six diagnosis paths');
+    $('appSub').textContent = L('نسخة ٠٫٤ — ستة مسارات + تقدير ٢٨ يوم', 'v0.4 - six paths + 28-day estimate');
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = L('ح', 'C');
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.3 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٤ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.4 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'keys') { renderKeys(); return; }
