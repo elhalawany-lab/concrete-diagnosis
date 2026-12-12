@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="MDiRa">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16344d"/>
+      <stop offset="1" stop-color="#0e2437"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" ry="112" fill="url(#bg)"/>
+  <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="8" stroke-linecap="round">
+    <line x1="105" y1="222" x2="407" y2="222"/>
+    <line x1="105" y1="332" x2="407" y2="332"/>
+    <line x1="105" y1="442" x2="407" y2="442" stroke-opacity="0.55"/>
+    <line x1="105" y1="150" x2="105" y2="442" stroke-opacity="0.55"/>
+  </g>
+  <polyline points="105,422 170,382 235,334 300,289 407,247"
+            fill="none" stroke="#e8a33d" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#ffffff">
+    <circle cx="105" cy="422" r="13"/>
+    <circle cx="170" cy="382" r="13"/>
+    <circle cx="235" cy="334" r="13"/>
+    <circle cx="300" cy="289" r="13"/>
+  </g>
+  <circle cx="407" cy="247" r="30" fill="#e8a33d"/>
+  <circle cx="407" cy="247" r="13" fill="#ffffff"/>
+</svg>
