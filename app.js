@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.5';
+  var APP_VER = 'v0.6';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -480,15 +480,20 @@
     essentials: ['c2Fc', 'c2R1', 'c2R2', 'c2R3'],
     tab: L('المقاومة', 'Strength'),
     title: L('مسار نقص المقاومة', 'Strength deficiency path'),
-    intro: L('آخر ٣ نتائج مقابل حدود قبول ACI 318. حد ECP مش متحقق.', 'Last three results against the ACI 318 acceptance limits. ECP limit not verified.'),
+    intro: L('القبول على ECP 203-2025 بند ٨-٨، أو ACI 318-19 §26.12.3.1 حسب اختيارك.', 'Acceptance per ECP 203-2025 clause 8-8, or ACI 318-19 26.12.3.1 depending on your choice.'),
     groups: [
+      { t: L('الكود', 'Code'), f: ['c2Code'] },
       { t: L('التصميم', 'Design'), f: ['c2Fc', 'c2Type'] },
-      { t: L('آخر ٣ نتائج مقاومة (كجم/سم²)', 'Last three strength results (kg/cm²)'), f: ['c2R1', 'c2R2', 'c2R3'] },
+      { t: L('٣ نتائج مكعبات من نفس القلبة (كجم/سم²)', 'Three cube results from the same batch (kg/cm²)'), f: ['c2R1', 'c2R2', 'c2R3'] },
+      { t: L('سجل النتائج السابقة', 'Previous results record'), f: ['c2Hist', 'c2Vol'] },
       { t: L('ظروف التنفيذ', 'Execution conditions'), f: ['c2Age', 'c2Conf', 'c2Wc', 'c2Cure'] },
       { t: L('تقدير ٢٨ يوم (مش حكم)', '28-day estimate (not a verdict)'), f: ['eCem', 'eGrade', 'eR7'] }
     ],
     fields: {
-      c2Fc: { l: L('المقاومة المطلوبة f\'c كجم/سم²', 'Specified f\'c kg/cm²'), d: '300' },
+      c2Code: { l: L('الكود', 'Code'), type: 'sel', d: 'ecp', opts: [{ v: 'ecp', l: 'ECP 203-2025' }, { v: 'aci', l: 'ACI 318-19' }] },
+      c2Fc: { l: L('المقاومة المطلوبة fcu كجم/سم²', 'Specified fcu kg/cm²'), d: '300' },
+      c2Hist: { l: L('نتائج سابقة لنفس الرتبة والمورد (كجم/سم²، مفصولة بفاصلة)', 'Previous results, same grade and supplier (kg/cm², comma separated)'), type: 'txt', d: '', hint: L('الأقدم ← الأحدث', 'oldest -> newest') },
+      c2Vol: { l: L('حجم الصب م³', 'Pour volume m³'), d: '', hint: L('اختياري — لعدد المكعبات', 'optional - cube count') },
       c2Type: { l: L('نوع العينة', 'Specimen type'), type: 'sel', d: 'cyl', opts: [{ v: 'cyl', l: L('أسطوانة (ASTM C39)', 'cylinder (ASTM C39)') }, { v: 'cube', l: L('مكعب', 'cube') }] },
       c2R1: { l: L('نتيجة ١', 'Result 1'), d: '285' },
       c2R2: { l: L('نتيجة ٢', 'Result 2'), d: '272' },
@@ -503,64 +508,101 @@
     },
     compute: function (v) {
       var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
-      var res = [v.c2R1, v.c2R2, v.c2R3].filter(function (x) { return x != null; });
-      var avg = res.length ? res.reduce(function (a, b) { return a + b; }, 0) / res.length : null;
-      var low = res.length ? Math.min.apply(null, res) : null;
+      var U = L(' كجم/سم²', ' kg/cm²');
       var fc = v.c2Fc;
-      // 500 psi = 3.447 MPa = 35.2 kg/cm2 ; 0.9f'c فوق 5000 psi (=352 kg/cm2)
-      var margin = (fc != null && fc > 352) ? 0.1 * fc : 35.2;
-      var limit = fc != null ? fc - margin : null;
-      var basisStop = null;
-      if (v.c2Type === 'cube') basisStop = L('النتائج على مكعبات — حدود ACI 318 دي للأسطوانات. مش قادر أحكم، ومتقارنش مكعب بحد أسطوانة.', 'Results are cubes - the ACI 318 limits are for cylinders. Cannot judge, and do not compare a cube with a cylinder limit.');
-      else if (v.c2Age !== '28') basisStop = L('العمر عند الاختبار غير مؤكد — حدود القبول دي لعمر ٢٨ يوم. مش قادر أحكم قبل ما العمر يتأكد.', 'Test age is not confirmed - these acceptance limits are for 28 days. Cannot judge until the age is confirmed.');
-      else if (v.c2Conf !== 'yes') basisStop = L('النتائج مش مؤكدة كمتوسط ٣ اختبارات أسطوانية متتالية — ٣ عينات فردية مش نفس الحاجة. مش قادر أحكم.', 'Results are not confirmed as the average of three consecutive cylinder tests - three individual specimens are not the same thing. Cannot judge.');
-      if (basisStop) {
-        out.verdict = { cls: 'warn', title: basisStop };
-        out.pills = [{ t: L('الحكم متوقف — الأساس مش مطابق لشروط ACI 318', 'verdict stopped - the basis does not match the ACI 318 conditions'), c: 'amber' }];
-        out.rows.push({ n: L('متوسط المدخلات', 'Entered average'), v: avg == null ? '-' : f(avg, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('محسوب من نتائجك — للعرض بس', 'calculated from your results - display only'), tag: 'calc' });
-        out.rows.push({ n: L('نوع العينة', 'Specimen type'), v: v.c2Type === 'cube' ? L('مكعب', 'cube') : L('أسطوانة', 'cylinder'), s: L('مدخل', 'entered'), tag: 'meas' });
-        out.notes.push({ t: L('مرجع: ACI FAQ عن قبول متوسط ٣ اختبارات متتالية، وASTM C1074 (تقدير المقاومة بالعمر/النضج) لو العمر مش ٢٨ يوم.', 'Reference: ACI FAQ on acceptance by the average of three consecutive tests, and ASTM C1074 (maturity) when the age is not 28 days.') });
-        return out;
+      var res = [v.c2R1, v.c2R2, v.c2R3].filter(function (x) { return x != null; });
+      var hist = String(v.c2Hist == null ? '' : v.c2Hist).split(/[,;\s]+/).map(function (x) { return n(x); }).filter(function (x) { return x != null; });
+      var code = v.c2Code === 'aci' ? 'aci' : 'ecp';
+      var mean = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; };
+      var grpAvg = mean(res);
+      var kept = grpAvg == null ? [] : res.filter(function (x) { return Math.abs(x - grpAvg) <= 0.2 * grpAvg; });
+      var result = mean(kept);
+      var low = res.length ? Math.min.apply(null, res) : null;
+      var fcm = fc == null ? null : fc * 0.9;              // 90% من fcu
+      var limAci = fc == null ? null : (fc > 357 ? 0.9 * fc : fc - 35.7); // 3.5 MPa = 35.7 كجم/سم² لحد 35 MPa
+      var prev2 = hist.slice(-2);
+      var all = hist.concat(res);
+      var below = fc == null ? null : all.filter(function (x) { return x < fc; }).length;
+      var pct = (below == null || !all.length) ? null : below / all.length * 100;
+      var a1 = (result != null && fcm != null) ? result >= fcm : null;
+      var a2 = pct == null ? null : pct <= 5;
+      var bAvg = (result != null && prev2.length === 2) ? mean([result].concat(prev2)) : null;
+      var bOk = bAvg == null || fc == null ? null : bAvg >= fc;
+      var needCubes = v.c2Vol == null ? null : 6 * Math.max(1, Math.ceil(v.c2Vol / 100));
+
+      out.rows.push({ n: L('النتيجة (٨-٨)', 'Result (8-8)'), v: result == null ? L('مش محسوبة', 'not computed') : f(result, 1) + U, s: L('متوسط المكعبات الباقية بعد استبعاد > ٢٠٪', 'average of kept cubes after >20% rejection'), tag: 'calc' });
+      out.rows.push({ n: L('مكعبات مستبعدة', 'Cubes rejected'), v: f(res.length - kept.length, 0) + L(' من ', ' of ') + f(res.length, 0), s: L('بند ٨-٨ — أي مكعب يبعد > ٢٠٪ من متوسط المجموعة', 'clause 8-8 - any cube more than 20% off the group average'), tag: 'code' });
+
+      var dataOk = res.length >= 3 && hist.length >= 2;
+      if (code === 'ecp') {
+        var allowed = all.length ? Math.floor(0.05 * all.length) : null;
+        var fail = (a1 === false) || (a2 === false) || (bOk === false);
+        var title;
+        if (res.length < 3 || fc == null) title = L('ناقص بيانات للحكم على بند ٨-٨ — محتاج ٣ مكعبات وfcu', 'Not enough data to judge clause 8-8 - three cubes and fcu are needed');
+        else if (!dataOk) title = L('ناقص بيانات للحكم على بند ٨-٨ — ناقص سجل النتائج السابقة', 'Not enough data to judge clause 8-8 - the previous results record is missing');
+        else if (fail) title = L('نتيجة خارج شروط القبول — ECP 203-2025 بند ٨-٨', 'Result outside the acceptance conditions - ECP 203-2025 clause 8-8');
+        else title = L('النتيجة محققة لشروط ٨-٨ الثلاثة', 'The result meets the three 8-8 conditions');
+        out.verdict = { cls: dataOk ? (fail ? 'hot' : 'ok') : 'warn', title: title };
+        out.pills.push({ t: L('ECP 203-2025 — بند ٨-٨', 'ECP 203-2025 - clause 8-8'), c: 'grey' });
+        out.pills.push(dataOk
+          ? { t: L('(أ-١) مفيش نتيجة أقل من ٩٠٪ من fcu: ', '(a-1) no result below 90% of fcu: ') + (result == null ? '-' : f(result, 1)) + L(' ≥ ', ' >= ') + (fcm == null ? '-' : f(fcm, 1)), c: a1 === false ? 'red' : (a1 === true ? 'green' : 'grey') }
+          : { t: L('(أ-١) مش قادر أحكم — ناقص سجل', '(a-1) cannot judge - record missing'), c: 'grey' });
+        out.pills.push(dataOk
+          ? { t: L('(أ-٢) نسبة اللي تحت fcu: ', '(a-2) share below fcu: ') + f(pct, 1) + L('٪ — الحد ٥٪ (يعني ', '% - limit 5% (i.e. ') + f(allowed, 0) + L(' من ', ' of ') + f(all.length, 0) + L(' نتائج)', ' results)'), c: a2 === false ? 'red' : 'green' }
+          : { t: L('(أ-٢) مش قادر أحكم — ناقص سجل', '(a-2) cannot judge - record missing'), c: 'grey' });
+        out.pills.push(dataOk
+          ? { t: L('(ب) متوسط ٣ نتائج ', '(b) average of three ') + f(bAvg, 1) + L(' مقابل fcu ', ' vs fcu ') + f(fc, 1), c: bOk === false ? 'red' : 'green' }
+          : { t: L('(ب) مش قادر أحكم — ناقص سجل', '(b) cannot judge - record missing'), c: 'grey' });
+        out.kpis.push({ big: result == null ? '-' : f(result, 1), label: L('النتيجة كجم/سم²', 'Result kg/cm²'), tone: (dataOk && a1 === false) ? 'accent' : 'grey' });
+        out.kpis.push({ big: dataOk ? f(pct, 1) + '٪' : '-', label: L('اختبارات تحت fcu', 'tests below fcu'), tone: (dataOk && a2 === false) ? 'accent' : 'grey' });
+        out.kpis.push({ big: dataOk ? f(bAvg, 1) : '-', label: L('متوسط النتيجة وآخر نتيجتين', 'result + last two'), tone: (dataOk && bOk === false) ? 'accent' : 'grey' });
+        out.rows.push({ n: L('شرط (أ-١) — مفيش نتيجة أقل من ٩٠٪ من fcu', '(a-1) - no result below 90% of fcu'), v: (result == null || fcm == null) ? '-' : f(result, 1) + L(' ≥ ', ' >= ') + f(fcm, 1), s: L('بند ٨-٨', 'clause 8-8'), tag: 'code' });
+        out.rows.push({ n: L('شرط (أ-٢) — نسبة تحت fcu', '(a-2) - share below fcu'), v: dataOk ? (f(pct, 1) + L('٪ — الحد ٥٪ (يعني ', '% - limit 5% (i.e. ') + f(allowed, 0) + L(' من ', ' of ') + f(all.length, 0) + L(' نتائج)', ' results)')) : L('مش قادر أحكم — ناقص سجل', 'cannot judge - record missing'), s: L('بند ٨-٨', 'clause 8-8'), tag: dataOk ? 'code' : 'unv' });
+        out.rows.push({ n: L('شرط (ب) — متوسط النتيجة وآخر نتيجتين', '(b) - result and two before'), v: dataOk ? f(bAvg, 1) + U : L('مش قادر أحكم — ناقص سجل', 'cannot judge - record missing'), s: L('بند ٨-٨ — نفس الرتبة ونفس المورد', 'clause 8-8 - same grade and supplier'), tag: dataOk ? 'calc' : 'unv' });
+        out.rows.push({ n: L('عدد المكعبات (٨-٢-ج)', 'Cube count (8-2-c)'), v: needCubes == null ? L('٦ لكل ١٠٠ م³ + ٦ لكل ١٠٠ زيادة', '6 per 100 m³ + 6 per extra 100') : f(needCubes, 0) + L(' مكعب', ' cubes'), s: L('جدول ٨-٢-ج — وكل يوم صب وتغيير رتبة', 'Table 8-2-c - and every pour day and grade change'), tag: 'code' });
+        out.rows.push({ n: L('معاملات التحويل (٢-٤)', 'Conversion factors (2-4)'), v: L('مكعب ١٠٠=٠٫٩٧ · ١٥٠=١٫٠٠ · ٢٠٠=١٫٠٥', 'cube 100=0.97, 150=1.00, 200=1.05'), s: L('أسطوانة ١٠٠×٢٠٠=١٫٢٠ · ١٥٠×٣٠٠=١٫٢٥ — استرشادي لرتبة ≤ ٤٠', 'cylinder 100x200=1.20, 150x300=1.25 - guidance for grade <= 40'), tag: 'code' });
+        out.rows.push({ n: L('القلوب (٨-١٣)', 'Cores (8-13)'), v: L('≥ ٣ قلوب · متوسط ≥ ٧٥٪ · مفيش قلب < ٦٥٪', '>= 3 cores, average >= 75%, none < 65%'), s: L('بند ٨-١٣', 'clause 8-13'), tag: 'code' });
+        if (dataOk && fail) out.diags.push({
+          sev: 1,
+          title: L('نتيجة مقاومة خارج شروط ECP 203-2025', 'Strength result outside the ECP 203-2025 conditions'),
+          why: L('بند ٨-٨: النتيجة = متوسط ≥ ٣ مكعبات من نفس القلبة بعد استبعاد أي مكعب يبعد > ٢٠٪ من متوسط المجموعة. القبول بثلاثة شروط معًا: (أ) مفيش نتيجة < ٩٠٪ من fcu، ونسبة الاختبارات اللي لم تحقق fcu ≤ ٥٪ من إجمالي الاختبارات؛ (ب) متوسط النتيجة والنتيجتين السابقتين (نفس الرتبة ونفس المورد) ≥ fcu.', 'Clause 8-8: the result is the average of at least three cubes from the same batch after rejecting any cube more than 20% off the group average. Acceptance requires all three: (a) no result below 90% of fcu, and at most 5% of all tests below fcu; (b) the average of the result and the two previous results (same grade and supplier) at least fcu.'),
+          problems: [L('عنصر مش مطابق للمقاومة المطلوبة', 'Member not meeting the specified strength'), L('لو النقص كبير، قرار إنشائي مطلوب', 'If the deficit is large, a structural decision is needed')],
+          check: L('راجع العينات والاختبار نفسه أولًا (معايرة الماكينة، معدل التحميل، المعالجة، نقل العينات).', 'Check the specimens and the test first (machine calibration, loading rate, curing, transport).'),
+          fix: [L('قلوب: ≥ ٣، متوسطها ≥ ٧٥٪ من fcu ومفيش قلب < ٦٥٪ (بند ٨-١٣)', 'Cores: at least 3, average >= 75% of fcu, none below 65% (clause 8-13)'), L('أي تعديل إنشائي قرار المصمم مش البرنامج', 'Any structural remedy is the designer decision, not the app')],
+          ref: L('ECP 203-2025 بند ٨-٨ و٨-١٣، جدول ٨-٢-ج، جدول ٢-٤', 'ECP 203-2025 clauses 8-8 and 8-13, tables 8-2-c and 2-4')
+        });
+      } else {
+        var aAvg = grpAvg;
+        var failAvg = (aAvg != null && fc != null) ? aAvg < fc : null;
+        var failLow = (low != null && limAci != null) ? low < limAci : null;
+        var fail2 = failAvg === true || failLow === true;
+        var t2;
+        if (aAvg == null || fc == null) t2 = L('مش قادر أحكم — محتاج ٣ نتائج وf\'c', 'cannot judge - needs three results and f\'c');
+        else if (failAvg) t2 = L('متوسط ٣ نتائج ', 'Average of three ') + f(aAvg, 1) + L(' أقل من f\'c ', ' below f\'c ') + f(fc, 1);
+        else if (failLow) t2 = L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' أقل من الحد ', ' below the limit ') + f(limAci, 1);
+        else t2 = L('النتائج محققة لشرطي ACI 318-19 §26.12.3.1', 'Results meet both ACI 318-19 26.12.3.1 conditions');
+        out.verdict = { cls: (aAvg == null || fc == null) ? 'warn' : (fail2 ? 'hot' : 'ok'), title: t2 };
+        out.pills.push({ t: L('ACI 318-19 — §26.12.3.1', 'ACI 318-19 - 26.12.3.1'), c: 'grey' });
+        out.pills.push({ t: L('متوسط ٣ نتائج ', 'Average of three ') + (aAvg == null ? '-' : f(aAvg, 1)) + L(' مقابل f\'c ', ' vs f\'c ') + (fc == null ? '-' : f(fc, 1)), c: failAvg === true ? 'red' : (failAvg === false ? 'green' : 'grey') });
+        out.pills.push({ t: L('أقل نتيجة ', 'Lowest result ') + (low == null ? '-' : f(low, 1)) + L(' — الحد ', ' - limit ') + (limAci == null ? '-' : f(limAci, 1)), c: failLow === true ? 'red' : (failLow === false ? 'green' : 'grey') });
+        out.kpis.push({ big: aAvg == null ? '-' : f(aAvg, 1), label: L('متوسط ٣ نتائج كجم/سم²', 'Average of three kg/cm²'), tone: failAvg === true ? 'accent' : 'grey' });
+        out.kpis.push({ big: low == null ? '-' : f(low, 1), label: L('أقل نتيجة', 'Lowest result'), tone: failLow === true ? 'accent' : 'grey' });
+        out.kpis.push({ big: fc == null ? '-' : f(fc, 1), label: L('المقاومة المطلوبة', 'Specified strength'), tone: 'grey' });
+        out.rows.push({ n: L('متوسط ٣ نتائج', 'Average of three'), v: aAvg == null ? '-' : f(aAvg, 1) + U, s: L('محسوب من نتائجك', 'calculated from your results'), tag: 'calc' });
+        out.rows.push({ n: L('حد الفردي (f\'c − 3.5 ميجا)', 'Individual limit (f\'c - 3.5 MPa)'), v: limAci == null ? '-' : f(limAci, 1) + U, s: L('ACI 318-19 §26.12.3.1 — فوق 35 ميجا يبقى 0.9 f\'c', 'ACI 318-19 26.12.3.1 - above 35 MPa it is 0.9 f\'c'), tag: 'code' });
+        if (fail2) out.diags.push({
+          sev: 1,
+          title: L('نتيجة مقاومة خارج حدود ACI 318', 'Strength result outside the ACI 318 limits'),
+          why: L('ACI 318-19 §26.12.3.1: (١) متوسط ٣ اختبارات متتالية ≥ f\'c، و(٢) كل اختبار > f\'c − 3.5 ميجا لحد 35 ميجا، أو 0.9 f\'c فوقها.', 'ACI 318-19 26.12.3.1: (1) the average of three consecutive tests is at least f\'c, and (2) each test exceeds f\'c - 3.5 MPa up to 35 MPa, or 0.9 f\'c above that.'),
+          problems: [L('عنصر مش مطابق للمقاومة المطلوبة', 'Member not meeting the specified strength')],
+          check: L('راجع العينات والاختبار نفسه أولًا.', 'Check the specimens and the test first.'),
+          fix: [L('قلوب: ٣ قلوب، متوسط ≥ ٨٥٪ من f\'c ومفيش قلب < ٧٥٪ (ACI 318-19 §26.12.6.1)', 'Cores: three, average at least 85% of f\'c, none below 75% (ACI 318-19 26.12.6.1)')],
+          ref: L('ACI 318-19 §26.12.3.1 و§26.12.6.1', 'ACI 318-19 26.12.3.1 and 26.12.6.1')
+        });
       }
-      var failAvg = (avg != null && fc != null) ? avg < fc : null;
-      var failLow = (low != null && limit != null) ? low < limit : null;
-      var fail = failAvg || failLow;
-
-      var cTitle;
-      if (failAvg) cTitle = L('متوسط ٣ نتائج ', 'Average of three ') + f(avg, 1) + L(' أقل من f\'c ', ' below f\'c ') + f(fc, 1) + L(' بـ ', ' by ') + f(fc - avg, 1) + L(' كجم/سم²', ' kg/cm²');
-      else if (failLow) cTitle = L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' أقل من الحد ', ' below the limit ') + f(limit, 1) + L(' بـ ', ' by ') + f(limit - low, 1) + L(' كجم/سم²', ' kg/cm²');
-      else cTitle = L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' فوق الحد ', ' above the limit ') + f(limit, 1) + L(' بـ ', ' by ') + f(low - limit, 1) + L(' كجم/سم²', ' kg/cm²');
-      out.verdict = { cls: fail ? 'hot' : 'ok', title: cTitle };
-
-      out.pills.push(avg == null ? { t: L('محتاج ٣ نتائج', 'needs three results'), c: 'grey' }
-        : { t: L('متوسط ٣ نتائج ', 'Average of three ') + f(avg, 1) + L(' مقابل المطلوب ', ' vs specified ') + f(fc, 1), c: failAvg ? 'red' : 'green' });
-      out.pills.push(low == null ? { t: L('محتاج أقل نتيجة', 'needs the lowest result'), c: 'grey' }
-        : { t: L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' — الحد ', ' - limit ') + f(limit, 1), c: failLow ? 'red' : 'green' });
-      out.pills.push({ t: L('حد ECP 203: مش متحقق عندنا', 'ECP 203 limit: not verified here'), c: 'amber' });
-
-      out.kpis.push({ big: avg == null ? '-' : f(avg, 1), label: L('متوسط ٣ نتائج كجم/سم²', 'Average of three kg/cm²'), tone: failAvg ? 'accent' : 'grey' });
-      out.kpis.push({ big: low == null ? '-' : f(low, 1), label: L('أقل نتيجة', 'Lowest result'), tone: failLow ? 'accent' : 'grey' });
-      out.kpis.push({ big: fc == null ? '-' : f(fc, 1), label: L('المقاومة المطلوبة', 'Specified strength'), tone: 'grey' });
-
-      if (fail) out.diags.push({
-        sev: 1,
-        title: L('نتيجة مقاومة خارج حدود ACI 318', 'Strength result outside the ACI 318 limits'),
-        why: L('ACI 318-19 §26.12.3.1: النتائج مقبولة لو (١) متوسط ٣ اختبارات متتالية يساوي أو يزيد عن f\'c، و(٢) كل اختبار فردي يزيد عن (f\'c − 500 psi) أو 0.9f\'c لو f\'c أكبر من 5000 psi. 500 psi = 3.45 ميجاباسكال = 35.2 كجم/سم².', 'ACI 318-19 26.12.3.1: results are acceptable if (1) the average of three consecutive tests equals or exceeds f\'c, and (2) each individual test exceeds (f\'c - 500 psi) or 0.9f\'c if f\'c exceeds 5000 psi. 500 psi = 3.45 MPa = 35.2 kg/cm².') + ' ' + L('المتوسط ', 'Average ') + f(avg, 1) + L(' وأقل نتيجة ', ' and lowest ') + f(low, 1) + L(' كجم/سم².', ' kg/cm².'),
-        problems: [L('عنصر مش مطابق للمقاومة المطلوبة', 'Member not meeting the specified strength'), L('لو النقص كبير، قرار إنشائي مطلوب', 'If the deficit is large, a structural decision is needed')],
-        check: L('راجع العينات والاختبار نفسه أولًا (C39: معايرة الماكينة، معدل التحميل، المعالجة، نقل العينات). لو النتائج سليمة، الخطوة القادمة عينات قلبية.', 'Check the specimens and the test first (C39: machine calibration, loading rate, curing, transport). If results are sound, the next step is cores.'),
-        fix: [L('عينات قلبية: ٣ قلوب، متوسطها ≥ 85٪ من f\'c ولا قلب أقل من 75٪ (ACI 318-19 §26.12.6.1)', 'Cores: three cores averaging at least 85% of f\'c with none below 75% (ACI 318-19 26.12.6.1)'), L('راجع م/أ والمعالجة ودرجة الحرارة أثناء التنفيذ', 'Review w/cm, curing and temperature during execution'), L('أي تعديل إنشائي قرار المصمم مش البرنامج', 'Any structural remedy is the designer\'s decision, not the app\'s')],
-        ref: L('ACI 318-19 §26.12.3.1 (القبول) و§26.12.6.1 (القلوب)، ASTM C39/C39M', 'ACI 318-19 26.12.3.1 (acceptance) and 26.12.6.1 (cores), ASTM C39/C39M')
-      });
-
-      if (!fail && avg != null && fc != null && avg - fc < 0.05 * fc) out.notes.push({ t: L('المتوسط قريب من المطلوب (فرق أقل من 5٪). ACI 318 بيطلب f\'cr أعلى من f\'c لتغطية التشتت — راجع هامش التصميم.', 'The average is close to the specified value (less than 5% margin). ACI 318 requires f\'cr above f\'c to cover variability - review the design margin.') });
-      if (v.c2Cure === 'none') out.notes.push({ t: L('مفيش معالجة مسجلة — ده سبب مباشر لمقاومة أقل، خصوصًا في السطح. المعالجة مرجعها ACI 308R.', 'No curing recorded - a direct cause of lower strength, especially at the surface. Curing is covered by ACI 308R.') });
-      if (v.c2Wc != null && v.c2Wc > 0.50) out.notes.push({ t: L('نسبة م/أ المسجلة ', 'Recorded w/cm ') + f(v.c2Wc, 2) + L(' — راجعها مع فئة التعرض في مسار المياه والإضافات.', ' - review it against the exposure class in the water path.') });
-
-      out.rows.push({ n: L('متوسط ٣ نتائج', 'Average of three'), v: avg == null ? '-' : f(avg, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('محسوب من نتائجك', 'calculated from your results'), tag: 'calc' });
-      out.rows.push({ n: L('أقل نتيجة', 'Lowest result'), v: low == null ? '-' : f(low, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('نتيجة اختبار', 'test result'), tag: 'meas' });
-      out.rows.push({ n: L('حد الفردي (f\'c − 500 psi)', 'Individual limit (f\'c - 500 psi)'), v: limit == null ? '-' : f(limit, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('ACI 318-19 §26.12.3.1', 'ACI 318-19 26.12.3.1'), tag: 'code' });
-      out.rows.push({ n: L('حد ECP 203', 'ECP 203 limit'), v: L('مش متحقق', 'not verified'), s: L('الكود مش محمّل — مفيش رقم مخترع', 'code not loaded - no invented number'), tag: 'unv' });
+      if (v.c2Cure === 'none') out.notes.push({ t: L('مفيش معالجة مسجلة — سبب مباشر لمقاومة أقل.', 'No curing recorded - a direct cause of lower strength.') });
       out.rows.push({ n: L('العمر عند الاختبار', 'Test age'), v: v.c2Age === '28' ? L('٢٨ يوم — مؤكد', '28 days - confirmed') : L('غير مؤكد', 'not confirmed'), s: L('من سجل الاختبار', 'from the test record'), tag: v.c2Age === '28' ? 'meas' : 'unv' });
+      out.notes.push({ t: L('أرقام ECP هنا مقروءة من نسخة سكان غير رسمية للتحديث السادس — راجعها على الطبعة المطبوعة قبل أي استخدام رسمي.', 'The ECP numbers here were read from an unofficial scan of the sixth update - verify them against the printed edition before any official use.') });
       return out;
     },
     refs: [L('Dreux–Gorisse — معادلة Bolomey f = K(C/W − 0.5) مع K = G′ × σ′c (تقدير ٢٨ يوم)', 'Dreux-Gorisse - Bolomey f = K(C/W - 0.5) with K = G\' x sigma\'c (28-day estimate)'), L('ACI 209R-92 جدول ٢٫٢٫١ — نمو المقاومة بالعمر (معامل ٧ ← ٢٨ يوم)', 'ACI 209R-92 Table 2.2.1 - strength gain with age (7 -> 28 day factor)'), L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength results'), L('ACI 318-19 §26.12.6.1 — العينات القلبية (85٪ / 75٪)', 'ACI 318-19 26.12.6.1 - cores (85% / 75%)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ACI 308R — المعالجة', 'ACI 308R - curing'), L('ECP 203 — مش متحقق عندنا (الكود مش محمّل)', 'ECP 203 - not verified here (code not loaded)')]
@@ -676,7 +718,7 @@
     Object.keys(p.fields).forEach(function (k) {
       var fld = p.fields[k], el = $('f_' + k);
       var raw = el ? el.value : st[k];
-      o[k] = (fld.type === 'sel') ? raw : n(raw);
+      o[k] = (fld.type === 'sel' || fld.type === 'txt') ? raw : n(raw);
     });
     return o;
   }
@@ -766,11 +808,14 @@
     if (v.eR7 == null || v.eR7 <= 0) {
       h += estMiss(L('من ٧ يوم — ناقص: مقاومة ٧ يوم مقاسة (MPa)', 'from 7 days - missing: measured 7-day strength (MPa)'));
     } else {
-      var e28 = v.eR7 * EST_F7, elo = v.eR7 * EST_F7_LO, ehi = v.eR7 * EST_F7;
-      h += estKpi(f(e28, 1) + ' MPa', L('تقدير من ٧ يوم — النطاق ', 'from 7 days - range ') + ltr(rng(f(elo, 1), f(ehi, 1), 'MPa')));
+      var ecp = v.c2Code !== 'aci';
+      var lo7 = ecp ? v.eR7 / 0.85 : v.eR7 * EST_F7_LO;
+      var hi7 = ecp ? v.eR7 / 0.80 : v.eR7 * EST_F7;
+      var e28 = (lo7 + hi7) / 2;
+      h += estKpi(f(e28, 1) + ' MPa', L('تقدير من ٧ يوم — النطاق ', 'from 7 days - range ') + ltr(rng(f(lo7, 1), f(hi7, 1), 'MPa')));
       rows.push([L('f₇ المقاسة', 'Measured f7'), f(v.eR7, 1) + ' MPa', 'meas']);
-      rows.push([L('معامل النمو المستخدم ', 'Growth factor used ') + ltr('(ACI 209R-92)'), f(EST_F7, 2), 'est']);
-      rows.push([L('النطاق', 'Range'), ltr(rng(f(elo, 1), f(ehi, 1), 'MPa')), 'est']);
+      rows.push([ecp ? L('نسبة ٧/٢٨ = ٠٫٨٠–٠٫٨٥ (بند ٢-٣-٢-١)', '7/28 ratio 0.80-0.85 (clause 2-3-2-1)') : L('معامل النمو ', 'Growth factor ') + ltr('(ACI 209R-92)'), ecp ? ltr('0.80–0.85') : f(EST_F7, 2), 'est']);
+      rows.push([L('النطاق', 'Range'), ltr(rng(f(lo7, 1), f(hi7, 1), 'MPa')), 'est']);
     }
     h += '</div>';
 
@@ -858,7 +903,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٥ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.5 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٦ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.6 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'keys') { renderKeys(); return; }
