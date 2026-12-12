@@ -66,9 +66,10 @@
   /* ===== ١) الحرارة ===== */
   PATHS.push({
     id: 'heat',
+    essentials: ['ta', 'rh', 'tAgg', 'tCem', 'tWat', 'mCem', 'mWat', 'mSand', 'mGrav'],
     tab: L('الحرارة', 'Heat'),
     title: L('مسار الحرارة وفقد الهبوط', 'Heat and slump-loss path'),
-    intro: L('حرارة الخلط بالمعادلة الموزونة، ومعدل التبخر بالمعادلة المنشورة، والتشخيص على حد 35 °م و1.0 كجم/م²/ساعة.', 'Mix temperature by the weighted equation, evaporation by the published equation, checked against 35 °C and 1.0 kg/m²/h.'),
+    intro: L('حرارة الخلط والتبخر مقابل حد 35 °م و1.0 كجم/م²/س.', 'Mix temperature and evaporation against 35 °C and 1.0 kg/m²/h.'),
     groups: [
       { t: L('الجو في الموقع', 'Site weather'), f: ['ta', 'rh', 'wind', 'haul'] },
       { t: L('حرارة المكوّنات والرطوبة', 'Component temperatures and moisture'), f: ['tAgg', 'tCem', 'tWat', 'moist', 'ice', 'tMeas'] },
@@ -109,9 +110,12 @@
       var tempHigh = tc != null && tc >= 35, evapHigh = ev != null && ev > 1.0;
       var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
 
-      out.verdict = tempHigh || evapHigh
-        ? { cls: tempHigh && evapHigh ? 'hot' : 'warn', title: tempHigh && evapHigh ? L('الوضع: حرارة عالية وتبخر عالي', 'Condition: high temperature and high evaporation') : (tempHigh ? L('الوضع: حرارة عالية', 'Condition: high temperature') : L('الوضع: تبخر عالي', 'Condition: high evaporation')) }
-        : { cls: 'ok', title: L('الوضع: مفيش مؤشر فوق الحدود بالأرقام المدخلة', 'Condition: no indicator above the limits with these inputs') };
+      var tTxt = tc == null ? '' : L('حرارة الخرسانة ', 'Concrete temp ') + f(tc, 1) + L(' °م', ' °C');
+      var eTxt = ev == null ? '' : L('التبخر ', 'Evaporation ') + f(ev, 2) + L(' كجم/م²/س', ' kg/m²/h');
+      if (tempHigh && evapHigh) out.verdict = { cls: 'hot', title: tTxt + L(' فوق 35 بـ ', ' above 35 by ') + f(tc - 35, 1) + L(' · ', ' · ') + eTxt + L(' فوق 1.0 بـ ', ' above 1.0 by ') + f(ev - 1, 2) };
+      else if (tempHigh) out.verdict = { cls: 'hot', title: tTxt + L(' فوق 35 بـ ', ' above 35 by ') + f(tc - 35, 1) };
+      else if (evapHigh) out.verdict = { cls: 'warn', title: eTxt + L(' فوق 1.0 بـ ', ' above 1.0 by ') + f(ev - 1, 2) };
+      else out.verdict = { cls: 'ok', title: tTxt + (tc != null ? L(' تحت 35 بـ ', ' below 35 by ') + f(35 - tc, 1) : '') + (ev != null ? L(' · ', ' · ') + eTxt + L(' تحت 1.0', ' below 1.0') : '') };
 
       out.pills.push(tc != null ? { t: L('حرارة الخرسانة ', 'Concrete temp ') + f(tc, 1) + L(' °م — ', ' °C - ') + (tempHigh ? L('فوق 35', 'above 35') : L('تحت 35', 'below 35')), c: tempHigh ? 'red' : 'green' } : { t: L('حرارة الخرسانة: كمّل كميات الخلطة', 'Concrete temp: complete the mix quantities'), c: 'grey' });
       out.pills.push(ev != null ? { t: L('التبخر ', 'Evaporation ') + f(ev, 2) + L(' كجم/م²/س — ', ' kg/m²/h - ') + (evapHigh ? L('فوق 1.0', 'above 1.0') : L('تحت 1.0', 'below 1.0')), c: evapHigh ? 'red' : 'green' } : { t: L('التبخر: محتاج حرارة ورطوبة ورياح', 'Evaporation: needs temperature, humidity and wind'), c: 'grey' });
@@ -178,9 +182,10 @@
   /* ===== ٢) الانفصال الحبيبي ===== */
   PATHS.push({
     id: 'segregation',
+    essentials: ['sSand', 'sGrav', 'sCem', 'sWat'],
     tab: L('الانفصال', 'Segregation'),
     title: L('مسار الانفصال الحبيبي', 'Segregation path'),
-    intro: L('سلسلة: نسبة الرمل والركام ← تماسك العجينة ← طريقة الصب. المؤشرات المقاسة: نوع الهبوط (ASTM C143) والنزف (ASTM C232)، والباقي ملاحظة بصرية.', 'Chain: sand-to-coarse balance, paste cohesion, placement. Measured indicators: slump type (ASTM C143) and bleeding (ASTM C232); the rest is visual observation.'),
+    intro: L('نوع الهبوط (C143) والنزف (C232) ونسبة الرمل مقابل تصميمك.', 'Slump type (C143), bleeding (C232) and sand ratio against your design.'),
     groups: [
       { t: L('الهبوط ونوعه (مقاس)', 'Slump and its type (measured)'), f: ['sSlump', 'sType'] },
       { t: L('نسب الخلطة لكل م³', 'Mix proportions per m³'), f: ['sCem', 'sSand', 'sGrav', 'sWat', 'sAdm'] },
@@ -209,9 +214,12 @@
       var bleedLayer = v.sBleed === 'layer';
       var ratioGap = (ratio != null && v.sSandDesign != null) ? ratio - v.sSandDesign : null;
 
-      out.verdict = (shear || bleedLayer || (ratioGap != null && ratioGap < -1))
-        ? { cls: (v.sType === 'collapse' || bleedLayer) ? 'hot' : 'warn', title: L('الوضع: مؤشرات انفصال أو نزف', 'Condition: segregation or bleeding indicators') }
-        : { cls: 'ok', title: L('الوضع: مفيش مؤشر انفصال واضح بالأرقام دي', 'Condition: no clear segregation indicator with these values') };
+      var sParts = [];
+      if (ratio != null && v.sSandDesign != null) sParts.push(L('نسبة الرمل ', 'Sand ratio ') + f(ratio, 1) + L('٪ مقابل تصميمك ', '% vs design ') + f(v.sSandDesign, 1) + L(' (', ' (') + (ratioGap >= 0 ? '+' : '') + f(ratioGap, 1) + ')');
+      if (shear) sParts.push(L('الهبوط نوعه ', 'slump type ') + (v.sType === 'collapse' ? L('انهيار', 'collapse') : L('قص', 'shear')));
+      if (bleedLayer) sParts.push(L('نزف: طبقة مية واضحة', 'bleeding: visible water layer'));
+      out.verdict = { cls: (shear || bleedLayer || (ratioGap != null && ratioGap < -1)) ? ((v.sType === 'collapse' || bleedLayer) ? 'hot' : 'warn') : 'ok',
+        title: sParts.length ? sParts.join(' · ') : L('مفيش مؤشر انفصال بالأرقام دي', 'no segregation indicator with these values') };
 
       out.pills.push({ t: L('نوع الهبوط: ', 'Slump type: ') + (v.sType === 'true' ? L('حقيقي', 'true') : v.sType === 'shear' ? L('قص', 'shear') : L('انهيار', 'collapse')), c: shear ? 'red' : 'green' });
       out.pills.push(ratio == null ? { t: L('نسبة الرمل: كمّل الكميات', 'Sand ratio: complete the quantities'), c: 'grey' }
@@ -267,9 +275,10 @@
   /* ===== ٣) زيادة المياه أو الإضافات ===== */
   PATHS.push({
     id: 'water',
+    essentials: ['wCem', 'wWat', 'wSlumpSpec'],
     tab: L('المياه والإضافات', 'Water & admixtures'),
     title: L('مسار زيادة المياه أو الإضافات', 'Excess water or admixture path'),
-    intro: L('المقارنة بحدود منشورة: نسبة م/أ من ACI 318 جدول 19.3.2.1، وتفاوتات الهبوط وإضافة المية من ASTM C94.', 'Compared against published limits: w/cm from ACI 318 Table 19.3.2.1, slump tolerance and water addition from ASTM C94.'),
+    intro: L('م/أ وتفاوت الهبوط وإضافة المية مقابل ACI 318 وASTM C94.', 'w/cm, slump tolerance and water addition against ACI 318 and ASTM C94.'),
     groups: [
       { t: L('فئة التعرض في مشروعك', 'Exposure class of your project'), f: ['wClass'] },
       { t: L('الكميات', 'Quantities'), f: ['wCem', 'wWat', 'wAdd'] },
@@ -304,8 +313,11 @@
       var lateBatch = v.wTime != null && v.wTime > 90;
 
       var bad = wcmOut || slumpOut || doseOver || addLate || addMulti || lateBatch;
-      out.verdict = bad ? { cls: (wcmOut || addMulti) ? 'hot' : 'warn', title: L('الوضع: في بند واحد أو أكتر خارج الحد المنشور', 'Condition: one or more items outside a published limit') }
-        : { cls: 'ok', title: L('الوضع: كل البنود داخل الحدود المنشورة', 'Condition: all items within the published limits') };
+      var wParts = [];
+      if (wcS != null && cls.max != null) wParts.push(L('م/أ ', 'w/cm ') + f(wcS, 2) + (wcmOut ? L(' فوق ', ' above ') + f(cls.max, 2) + L(' بـ ', ' by ') + f(wcS - cls.max, 2) : L(' تحت ', ' below ') + f(cls.max, 2)));
+      if (slumpDiff != null && tol != null) wParts.push(L('الهبوط ', 'slump ') + f(v.wSlumpDel, 1) + L(' مقابل ', ' vs ') + f(v.wSlumpSpec, 1) + L(' بتفاوت ±', ' tolerance ±') + f(tol, 1) + (slumpOut ? L(' — خارج', ' - out') : L(' — داخل', ' - within')));
+      if (addLate || addMulti) wParts.push(L('مية مضافة ', 'water added ') + f(v.wAdd, 1) + L(' لتر بعد ', ' L at ') + f(v.wTime, 0) + L(' دقيقة', ' min'));
+      out.verdict = { cls: bad ? ((wcmOut || addMulti) ? 'hot' : 'warn') : 'ok', title: wParts.length ? wParts.join(' · ') : L('مفيش بند خارج الحد بالأرقام دي', 'no item outside a limit with these values') };
 
       out.pills.push(wcS == null ? { t: L('م/أ: كمّل الكميات', 'w/cm: complete the quantities'), c: 'grey' }
         : { t: L('م/أ بعد الإضافة ', 'w/cm after addition ') + f(wcS, 2) + (cls.max != null ? L(' — الحد ', ' - limit ') + f(cls.max, 2) : L(' — مفيش حد للفئة دي', ' - no limit for this class')), c: cls.max == null ? 'grey' : (wcmOut ? 'red' : 'green') });
@@ -375,9 +387,10 @@
   /* ===== ٤) الشك ===== */
   PATHS.push({
     id: 'setting',
+    essentials: ['t2Air', 't2Conc'],
     tab: L('الشك', 'Setting'),
     title: L('مسار الشك والتأخير', 'Setting and retardation path'),
-    intro: L('الزمن والجو والإضافة. القياس الحقيقي محتاج ASTM C403 أو فيكات — مش موجودين في المعمل، فكل زمن هنا «تقدير» وكل ملاحظة «ملاحظة».', 'Time, weather and admixture. Real measurement needs ASTM C403 or a Vicat apparatus - neither is in the lab, so every time here is an estimate and every observation is an observation.'),
+    intro: L('الجو وحرارة الصب مقابل C94 وACI 306R. القياس الحقيقي محتاج C403.', 'Weather and placing temperature against C94 and ACI 306R. Real measurement needs C403.'),
     groups: [
       { t: L('الجو وحرارة الخرسانة (مقاس)', 'Weather and concrete temperature (measured)'), f: ['t2Air', 't2Conc', 't2Section'] },
       { t: L('الخلطة', 'Mix'), f: ['t2Cem', 't2Adm'] },
@@ -403,8 +416,13 @@
       var retarder = (v.t2Adm || 0) > 0;
       var bad = cold || lowT || slow || fast;
 
-      out.verdict = bad ? { cls: (slow && cold) || (slow && retarder) ? 'hot' : 'warn', title: L('الوضع: في سبب محتمل لتأخر أو تسريع الشك', 'Condition: a likely cause of slow or rapid setting') }
-        : { cls: 'ok', title: L('الوضع: مفيش سبب واضح لتأخر الشك بالأرقام دي', 'Condition: no clear cause of setting trouble with these values') };
+      var stTitle;
+      if (lowT) stTitle = L('حرارة الصب ', 'Placing temp ') + f(v.t2Conc, 1) + L(' °م أقل من الحد ', ' °C below the limit ') + f(minT, 0) + L(' بـ ', ' by ') + f(minT - v.t2Conc, 1);
+      else if (cold) stTitle = L('جو ', 'air ') + f(v.t2Air, 1) + L(' °م — طقس بارد (تحت 4 °م)', ' °C - cold weather (below 4 °C)');
+      else if (slow) stTitle = L('شك متأخر بعد ', 'slow set after ') + f(v.t2Hours, 0) + L(' ساعة', ' h') + (retarder ? L(' مع مؤخر ', ' with retarder ') + f(v.t2Adm, 1) + L(' لتر/م³', ' L/m³') : '');
+      else if (fast) stTitle = L('شك سريع عند حرارة ', 'rapid set at ') + f(v.t2Conc, 1) + L(' °م', ' °C');
+      else stTitle = L('حرارة الصب ', 'Placing temp ') + f(v.t2Conc, 1) + L(' °م فوق الحد ', ' °C above the limit ') + f(minT, 0) + L(' والملاحظة عادية', ' and the observation is normal');
+      out.verdict = { cls: bad ? ((slow && cold) || (slow && retarder) ? 'hot' : 'warn') : 'ok', title: stTitle };
 
       out.pills.push({ t: L('حرارة الجو ', 'Air temp ') + f(v.t2Air, 1) + L(' °م — ', ' °C - ') + (cold ? L('طقس بارد (أقل من 4 °م)', 'cold weather (below 4 °C)') : L('مش طقس بارد', 'not cold weather')), c: cold ? 'red' : 'green' });
       out.pills.push({ t: L('حرارة الخرسانة ', 'Concrete temp ') + f(v.t2Conc, 1) + L(' °م — الحد الأدنى للقطاع ده ', ' °C - minimum for this section ') + f(minT, 0) + L(' °م', ' °C'), c: lowT ? 'red' : 'green' });
@@ -458,9 +476,10 @@
   /* ===== ٥) المقاومة ===== */
   PATHS.push({
     id: 'strength',
+    essentials: ['c2Fc', 'c2R1', 'c2R2', 'c2R3'],
     tab: L('المقاومة', 'Strength'),
     title: L('مسار نقص المقاومة', 'Strength deficiency path'),
-    intro: L('حدود القبول من ACI 318-19 §26.12.3.1، والعينات القلبية من §26.12.6.1. حد ECP 203 مش متحقق عندنا لأن الكود مش محمّل — مفيش رقم ECP مخترع هنا.', 'Acceptance limits from ACI 318-19 26.12.3.1 and cores from 26.12.6.1. The ECP 203 limit is not verified here because the code is not loaded - no ECP number is invented.'),
+    intro: L('آخر ٣ نتائج مقابل حدود قبول ACI 318. حد ECP مش متحقق.', 'Last three results against the ACI 318 acceptance limits. ECP limit not verified.'),
     groups: [
       { t: L('التصميم', 'Design'), f: ['c2Fc', 'c2Type'] },
       { t: L('آخر ٣ نتائج مقاومة (كجم/سم²)', 'Last three strength results (kg/cm²)'), f: ['c2R1', 'c2R2', 'c2R3'] },
@@ -489,8 +508,11 @@
       var failLow = (low != null && limit != null) ? low < limit : null;
       var fail = failAvg || failLow;
 
-      out.verdict = fail ? { cls: 'hot', title: L('الوضع: نتائج خارج حدود قبول ACI 318', 'Condition: results outside the ACI 318 acceptance limits') }
-        : { cls: 'ok', title: L('الوضع: النتائج داخل حدود قبول ACI 318', 'Condition: results within the ACI 318 acceptance limits') };
+      var cTitle;
+      if (failAvg) cTitle = L('متوسط ٣ نتائج ', 'Average of three ') + f(avg, 1) + L(' أقل من f\'c ', ' below f\'c ') + f(fc, 1) + L(' بـ ', ' by ') + f(fc - avg, 1) + L(' كجم/سم²', ' kg/cm²');
+      else if (failLow) cTitle = L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' أقل من الحد ', ' below the limit ') + f(limit, 1) + L(' بـ ', ' by ') + f(limit - low, 1) + L(' كجم/سم²', ' kg/cm²');
+      else cTitle = L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' فوق الحد ', ' above the limit ') + f(limit, 1) + L(' بـ ', ' by ') + f(low - limit, 1) + L(' كجم/سم²', ' kg/cm²');
+      out.verdict = { cls: fail ? 'hot' : 'ok', title: cTitle };
 
       out.pills.push(avg == null ? { t: L('محتاج ٣ نتائج', 'needs three results'), c: 'grey' }
         : { t: L('متوسط ٣ نتائج ', 'Average of three ') + f(avg, 1) + L(' مقابل المطلوب ', ' vs specified ') + f(fc, 1), c: failAvg ? 'red' : 'green' });
@@ -529,9 +551,10 @@
   /* ===== ٦) فك الشدة ===== */
   PATHS.push({
     id: 'strip',
+    essentials: ['r2Age'],
     tab: L('فك الشدة', 'Stripping'),
     title: L('مسار سقوط العنصر عند فك الشدة', 'Early stripping / formwork removal path'),
-    intro: L('فك الشدة قرار مقاومة مش قرار وقت: مفيش ساعات ولا درجة في البرنامج. أي علامة خطر = وقف العمل وإبعاد الناس لحد ما المهندس الإنشائي المسؤول يبص.', 'Stripping is a strength decision, not a time decision: no hours and no score in this app. Any sign of danger = stop work, keep people away, until the responsible structural engineer looks.'),
+    intro: L('الفك قرار مقاومة: العمر لوحده مش دليل، وأي علامة خطر = وقف فورًا.', 'Stripping is a strength decision: age alone is not evidence, and any danger sign means stop.'),
     groups: [
       { t: L('العنصر', 'Member'), f: ['r2El', 'r2Age'] },
       { t: L('المقاومة', 'Strength'), f: ['r2Fc', 'r2Req', 'r2Meas'] },
@@ -553,10 +576,12 @@
       var haveReq = v.r2Req != null;
       var below = (v.r2Meas != null && haveReq) ? v.r2Meas < v.r2Req : null;
 
-      out.verdict = danger ? { cls: 'hot', title: L('وقف: علامة خطر — متكملش فك', 'STOP: danger sign - do not continue stripping') }
-        : (noStrength ? { cls: 'warn', title: L('الوضع: مفيش دليل مقاومة — الفك قرار مهندس', 'Condition: no strength evidence - stripping is the engineer\'s decision') }
-          : (below ? { cls: 'hot', title: L('الوضع: المقاسة أقل من المطلوبة للفك', 'Condition: measured strength below the required value') }
-            : { cls: 'ok', title: L('الوضع: المقاسة تساوي أو تزيد عن المطلوبة للفك', 'Condition: measured strength meets or exceeds the required value') }));
+      var rTitle;
+      if (danger) rTitle = L('علامة خطر مسجلة (', 'danger sign recorded (') + (v.r2Signs === 'deflect' ? L('ترخيم', 'deflection') : v.r2Signs === 'crack' ? L('شقوق', 'cracks') : L('صوت/اهتزاز', 'noise/movement')) + L(') — وقف العمل فورًا', ') - stop work now');
+      else if (noStrength) rTitle = L('العمر ', 'age ') + f(v.r2Age, 0) + L(' يوم ومفيش مقاومة مقاسة — سيب الدعامات لحد ما تقيس', ' days and no measured strength - keep the props until you measure');
+      else if (below) rTitle = L('المقاسة ', 'measured ') + f(v.r2Meas, 1) + L(' أقل من المطلوبة ', ' below required ') + f(v.r2Req, 1) + L(' بـ ', ' by ') + f(v.r2Req - v.r2Meas, 1) + L(' كجم/سم²', ' kg/cm²');
+      else rTitle = L('المقاسة ', 'measured ') + f(v.r2Meas, 1) + L(' كجم/سم² — تساوي أو تزيد عن المطلوبة', ' kg/cm² - meets or exceeds the required value');
+      out.verdict = { cls: (danger || below) ? 'hot' : (noStrength ? 'warn' : 'ok'), title: rTitle };
 
       out.pills.push(danger ? { t: L('علامة خطر مسجلة', 'danger sign recorded'), c: 'red' } : { t: L('مفيش علامة خطر', 'no danger sign'), c: 'green' });
       out.pills.push(noStrength ? { t: L('مقاومة الفك: مش مقاسة', 'stripping strength: not measured'), c: 'red' } : { t: L('مقاومة مقاسة ', 'measured strength ') + f(v.r2Meas, 1), c: below ? 'red' : 'green' });
@@ -574,16 +599,6 @@
         check: L('أوقف الفك، أعد الدعامات لو ممكن بأمان، وأبعد الناس عن المنطقة. متقيسش ومتحاولش تصلّح من نفسك.', 'Stop stripping, re-prop if it can be done safely, and keep people away. Do not test or repair it yourself.'),
         fix: [L('إبعاد الناس ووقف العمل في المنطقة', 'Keep people away and stop work in the area'), L('المهندس الإنشائي المسؤول يبص ويقرر', 'The responsible structural engineer inspects and decides'), L('مترجعش للفك غير بقرار مكتوب', 'Do not resume stripping without a written decision')],
         ref: L('ACI 347R-14 §5.7 (فك الشدات والدعامات) — القرار قرار مقاومة ومهندس', 'ACI 347R-14 5.7 (removal of forms and supports) - a strength and engineer decision')
-      });
-
-      if (noStrength) out.diags.push({
-        sev: 2,
-        title: L('مفيش دليل مقاومة قبل الفك', 'No strength evidence before stripping'),
-        why: L('العمر المسجل ', 'Recorded age ') + f(v.r2Age, 0) + L(' يوم، ومفيش مقاومة مقاسة ولا مقاومة مطلوبة للفك محددة. البرنامج مش بيحسب ساعات فك ولا بيدي درجة — الفك قرار مقاومة.', ' days, with no measured strength and no required stripping strength set. The app does not compute stripping hours and gives no score - stripping is a strength decision.'),
-        problems: [L('الفك على العمر لوحده خطر', 'Stripping on age alone is a risk')],
-        check: L('المطلوب: مقاومة مقاسة (C39 على عينات معالجة زي العنصر، أو اختبار في الموقع) والمقاومة المطلوبة من المصمم.', 'Required: measured strength (C39 on specimens cured like the member, or an in-place test) plus the required strength from the designer.'),
-        fix: [L('سيب الدعامات لحد ما يبقى فيه مقاومة مقاسة', 'Keep props until measured strength exists'), L('اطلب المقاومة المطلوبة للفك من المصمم', 'Ask the designer for the required stripping strength')],
-        ref: L('ACI 347R-14 §5.7، ACI 306R-16 §8.5 (تحقيق مقاومة التصميم)', 'ACI 347R-14 5.7, ACI 306R-16 8.5 (attainment of design strength)')
       });
 
       if (below) out.diags.push({
@@ -620,7 +635,7 @@
   function vals(p) {
     if (!S.vals[p.id]) {
       var o = {};
-      Object.keys(p.fields).forEach(function (k) { o[k] = p.fields[k].d; });
+      Object.keys(p.fields).forEach(function (k) { var fl = p.fields[k]; o[k] = (fl.type === 'sel') ? fl.d : ''; });
       S.vals[p.id] = o;
     }
     return S.vals[p.id];
@@ -637,11 +652,13 @@
   }
 
   function renderTabs() {
-    $('tabs').innerHTML = PATHS.map(function (p) {
+    var all = PATHS.concat([{ id: 'keys', tab: L('المفاتيح', 'Key') }]);
+    $('tabs').innerHTML = all.map(function (p) {
       return '<button class="tab' + (p.id === S.path ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.tab) + '</button>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
       b.onclick = function () { S.path = b.getAttribute('data-p'); location.hash = S.path; render(); };
+      if (b.getAttribute('data-p') === S.path && b.scrollIntoView) { try { b.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {} }
     });
   }
 
@@ -673,6 +690,12 @@
 
   function drawOut(p) {
     var v = readVals(p), r;
+    var missing = (p.essentials || []).filter(function (k) { return v[k] == null; });
+    if (missing.length) {
+      $('out').innerHTML = '<div class="note empty"><b>' + L('دخل الأرقام دي الأول: ', 'Enter these first: ') + '</b>'
+        + missing.map(function (k) { return esc(p.fields[k].l); }).join(' · ') + '</div>';
+      return;
+    }
     try { r = p.compute(v); } catch (e) { r = null; }
     if (!r) { $('out').innerHTML = ''; return; }
     var h = '<div class="verdict ' + r.verdict.cls + '"><h3>' + esc(r.verdict.title) + '</h3><div class="pills">'
@@ -692,7 +715,7 @@
         + '<span class="src">' + L('المصدر: ', 'Source: ') + esc(d.ref) + '</span></div>';
     });
 
-    if (!(r.diags || []).length) h += '<div class="note">' + L('مفيش مؤشر فوق الحدود بالأرقام دي. الرقم اللي يحكم دايمًا هو المقاس في الموقع.', 'No indicator above the limits with these values. The measured site value always governs.') + '</div>';
+    if (!(r.diags || []).length && r.verdict.cls === 'ok') h += '<div class="note">' + L('مفيش مؤشر فوق الحدود بالأرقام دي. الرقم اللي يحكم دايمًا هو المقاس في الموقع.', 'No indicator above the limits with these values. The measured site value always governs.') + '</div>';
 
     h += '<div class="tbl"><table><tbody>' + r.rows.map(function (x) {
       var tag = x.tag && x.tag !== 'none' ? pill(TAGLAB[x.tag] || '', TAGCLS[x.tag] || 'grey') : '';
@@ -701,14 +724,27 @@
 
     (r.notes || []).forEach(function (nt) { if (nt && nt.t) h += '<div class="note">' + esc(nt.t) + '</div>'; });
 
-    h += '<div class="note">' + L('«مقاس» = قراءة من الموقع · «محسوب» = حساب من مدخلاتك · «تقدير» = مدخلات مش مقاسة في الصبة · «من الكود» = حد مقتبس بالبند · «UNVERIFIED» = قيمة من مواصفتك أو نشرة منتج لسه مش متأكدة من مصدر رسمي عندنا.', '"measured" = site reading; "calculated" = from your inputs; "estimate" = inputs not measured on the pour; "from code" = a limit quoted with its clause; "UNVERIFIED" = a value from your specification or a product sheet, not yet confirmed against an official source here.') + '</div>';
     $('out').innerHTML = h;
   }
 
   function renderRefs(p) {
     $('refs').innerHTML = '<h2>' + L('المصادر المستخدمة في المسار', 'Sources used in this path') + '</h2><ul>'
-      + p.refs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>'
-      + '<p class="fine">' + L('نص بنود الكود مش محمّل عندنا: بنسمّي القسم والموضوع ومش بننقل نص البند. قيم ECP 203 بتتدخل بإيدك ومعلّمة UNVERIFIED لحد ما الكود يتحمّل. أي فرق بين ACI وECP بيتقال صريح في المسار.', 'Code clause text is not loaded here: we name the section and topic, we do not quote the clause. ECP 203 values are entered by you and marked UNVERIFIED until the code is loaded. Any ACI-vs-ECP difference is stated explicitly in the path.') + '</p>';
+      + p.refs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>';
+  }
+
+  function renderKeys() {
+    $('intro').innerHTML = '<p><b>' + L('مفاتيح الأرقام والمصادر', 'Number and source keys') + '</b> — ' + L('كل رقم في البرنامج جنبه وسمو. الشرح هنا مرة واحدة، ومش متكرر في كل مسار.', 'every number carries a tag. Explained once here, not repeated in every path.') + '</p>';
+    $('form').innerHTML = '';
+    $('refs').innerHTML = '';
+    $('out').innerHTML = '<div class="tbl"><table><tbody>'
+      + '<tr><th>' + L('مقاس', 'measured') + '</th><td class="v">' + L('قراءة من الموقع (ترمومتر، هبوط، اختبار).', 'a site reading (thermometer, slump, test).') + '</td></tr>'
+      + '<tr><th>' + L('محسوب', 'calculated') + '</th><td class="v">' + L('حساب من مدخلاتك بمعادلة منشورة.', 'computed from your inputs with a published equation.') + '</td></tr>'
+      + '<tr><th>' + L('تقدير', 'estimate') + '</th><td class="v">' + L('مدخلات لسه مش مقاسة في الصبة.', 'inputs not measured on the pour.') + '</td></tr>'
+      + '<tr><th>' + L('كود', 'code') + '</th><td class="v">' + L('حد مقتبس ببنده من ACI أو ASTM.', 'a limit quoted with its clause from ACI or ASTM.') + '</td></tr>'
+      + '<tr><th>UNVERIFIED</th><td class="v">' + L('قيمة من مواصفتك أو نشرة منتج، لسه مش متأكدة من مصدر رسمي عندنا.', 'a value from your specification or a product sheet, not yet confirmed against an official source here.') + '</td></tr>'
+      + '</tbody></table></div>'
+      + '<div class="note">' + L('نص بنود الكود مش محمّل: بنسمّي القسم والموضوع ومش بننقل نص البند. قيم ECP 203 بتتدخل بإيدك ومعلّمة UNVERIFIED لحد ما الكود يتحمل، وأي فرق بين ACI وECP بيتقال صريح في المسار.', 'Code clause text is not loaded: we name the section and topic and do not quote the clause. ECP 203 values are entered by you and marked UNVERIFIED until the code is loaded, and any ACI-vs-ECP difference is stated explicitly in the path.') + '</div>'
+      + '<div class="note">' + L('فك الشدة: مفيش ساعات فك ولا درجة — الفك قرار مقاومة، وأي علامة خطر بتوقف العمل لحد ما المهندس الإنشائي المسؤول يبص.', 'Stripping: no stripping hours and no score - it is a strength decision, and any danger sign stops work until the responsible structural engineer looks.') + '</div>';
   }
 
   function render() {
@@ -723,6 +759,7 @@
     $('foot').textContent = L('نسخة ٠٫٢ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.2 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
+    if (S.path === 'keys') { renderKeys(); return; }
     renderForm(p);
     drawOut(p);
     renderRefs(p);
@@ -739,8 +776,8 @@
 
   window.addEventListener('hashchange', function () {
     var h = (location.hash || '#heat').slice(1);
-    if (PATHS.filter(function (x) { return x.id === h; }).length && h !== S.path) { S.path = h; render(); }
+    if ((PATHS.filter(function (x) { return x.id === h; }).length || h === 'keys') && h !== S.path) { S.path = h; render(); }
   });
-  if (!PATHS.filter(function (x) { return x.id === S.path; }).length) S.path = PATHS[0].id;
+  if (!PATHS.filter(function (x) { return x.id === S.path; }).length && S.path !== 'keys') S.path = PATHS[0].id;
   render();
 })();
