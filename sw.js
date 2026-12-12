@@ -1,6 +1,6 @@
 /* تشخيص مشاكل الخرسانة — service worker
    app shell مخزّن للعمل أوفلاين. غيّر رقم CACHE مع كل نشرة عشان التحديث يظهر. */
-const CACHE = 'cdx-v0.3.0';
+const CACHE = 'cdx-v0.4.0';
 const ASSETS = [
   './',
   'index.html',
