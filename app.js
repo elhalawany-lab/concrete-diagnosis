@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.8';
+  var APP_VER = 'v0.8.1';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -878,22 +878,12 @@
   }
 
   /* ---------- سجل النتائج ---------- */
-  var LOG_KEY = 'cdx-log', LOG_SEED = 'cdx-log-seeded4';
+  var LOG_KEY = 'cdx-log';
   var AREA = { cube15: 225, cyl15: 176.71 };
   var TYPELAB = { cube15: L('مكعب', 'cube'), cyl15: L('أسطوانة', 'cyl') };
   function loadLog() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]') || []; } catch (e) { return []; } }
   function saveLog(a) { try { localStorage.setItem(LOG_KEY, JSON.stringify(a)); } catch (e) {} }
   function sOf(kN, type) { return kN == null ? null : kN * 101.9716 / (AREA[type] || 225); }
-  function seedLog() {
-    if (localStorage.getItem(LOG_SEED)) return;
-    var rows = [
-      { id: 'r1', t: '2026-11-29', cast: '2026-11-01', type: 'cube15', el: '', grade: 350, w: [8316, 8145, 8398], kN: [1028, 1089, 904], s: [466, 493, 409], avg: 456, pct: 130.3, src: L('ورقة يدوية', 'manual sheet'), manual: true },
-      { id: 'r2', t: '2026-12-01', cast: '2026-11-03', type: 'cube15', el: L('أعمدة عمارة C', 'C building columns'), grade: 350, w: [8230, null, null], kN: [827, null, null], s: [372, null, null], avg: 372, pct: 106.3, src: L('ورقة يدوية', 'manual sheet'), manual: true },
-      { id: 'r3', t: '2026-12-05', cast: '2026-11-07', type: 'cube15', el: L('C / سقف كورنر', 'C / corner roof'), grade: 300, w: [8213, 8174, 8294], kN: [754, 775, 777], s: [342, 351, 352], avg: 348, pct: 116.1, src: L('ورقة يدوية', 'manual sheet'), manual: true }
-    ];
-    if (!loadLog().length) saveLog(rows);
-    localStorage.setItem(LOG_SEED, '1');
-  }
   function dmy(x) { if (!x) return '-'; var m = String(x).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(x); }
   function recCalc(r) {
     var ss = (r.s || []).filter(function (x) { return x != null; });
@@ -956,7 +946,6 @@
     return { records: recs, version: d.version || '-', exported: d.exported || '-' };
   }
   function renderLog() {
-    seedLog();
     var log = loadLog();
     $('intro').innerHTML = '<p><b>' + L('سجل نتائج التكسير', 'Strength test log') + '</b> — ' + L('كل سجل: التاريخ، الصب، نوع العينة، الرتبة، الأوزان والأحمال والمقاومة. الحكم على ECP ٨-٨ لكل مجموعة (نفس الرتبة والعنصر) لوحدها.', 'Each record: date, cast date, specimen type, grade, weights, loads and strength. ECP 8-8 verdict is per group (same grade and element).') + '</p>';
     var h = '<section class="card"><h2>' + esc(L('إضافة / تعديل نتيجة', 'Add / edit a result')) + '</h2><div class="grid2">';
@@ -1094,7 +1083,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٨ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٨٫١ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
