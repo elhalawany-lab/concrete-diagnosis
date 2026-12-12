@@ -18,6 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
+  var APP_VER = 'v0.3';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -428,7 +429,7 @@
       out.pills.push({ t: L('حرارة الخرسانة ', 'Concrete temp ') + f(v.t2Conc, 1) + L(' °م — الحد الأدنى للقطاع ده ', ' °C - minimum for this section ') + f(minT, 0) + L(' °م', ' °C'), c: lowT ? 'red' : 'green' });
       out.pills.push({ t: L('الملاحظة: ', 'Observation: ') + (v.t2Obs === 'normal' ? L('شك عادي', 'normal') : v.t2Obs === 'slow' ? L('متأخر', 'slow') : v.t2Obs === 'very' ? L('لسه طري', 'still soft') : L('سريع', 'rapid')), c: slow ? 'red' : (fast ? 'amber' : 'green') });
 
-      out.kpis.push({ big: L('تقدير', 'estimate'), label: L('زمن الشك — مش مقاس (محتاج C403 أو فيكات)', 'Setting time - not measured (needs C403 or Vicat)'), tone: 'grey' });
+      out.kpis.push({ big: L('تقدير', 'estimate'), label: L('زمن الشك — مش مقاس (محتاج C403)', 'Setting time - not measured (needs C403)'), tone: 'grey' });
       out.kpis.push({ big: f(minT, 0) + L(' °م', ' °C'), label: L('أقل حرارة صب مسموحة للقطاع', 'Minimum placing temp for the section'), tone: 'grey' });
       out.kpis.push({ big: f(v.t2Hours, 0) + L(' ساعة', ' h'), label: L('الزمن من الصب', 'Time since placing'), tone: 'accent' });
 
@@ -447,9 +448,9 @@
         title: L('تأخر شك مع وجود مؤخر — احتمال جرعة زيادة', 'Slow set with a retarder present - possible overdose'),
         why: L('الخلطة فيها مؤخر Type G بجرعة ', 'The mix has a Type G retarder at ') + f(v.t2Adm, 1) + L(' لتر/م³، والملاحظة شك متأخر بعد ', ' L/m³, and the observation is slow set after ') + f(v.t2Hours, 0) + L(' ساعة.', ' h.'),
         problems: [L('تأخر التشطيب وفك القوالب', 'Delayed finishing and formwork removal'), L('نزف وفرز في بعض الحالات', 'Bleeding or segregation in some cases'), L('مقاومة مبكرة أقل', 'Lower early strength')],
-        check: L('راجع جرعة المؤخر في تذكرة الخلط ونشرة المنتج. القياس الحقيقي لزمن الشك بـ ASTM C403 (مقاومة اختراق) أو فيكات — الاتنين مش موجودين في المعمل، فالمسجل هنا ملاحظة مش رقم.', 'Check the retarder dose on the batch ticket and product sheet. Real setting time is measured by ASTM C403 (penetration resistance) or a Vicat apparatus - neither is in the lab, so what is recorded here is an observation, not a number.'),
+        check: L('راجع جرعة المؤخر في تذكرة الخلط ونشرة المنتج. القياس الحقيقي لزمن الشك بـ ASTM C403 (مقاومة اختراق على المونة المصفّاة) — مش موجود في المعمل، فالمسجل هنا ملاحظة مش رقم.', 'Check the retarder dose on the batch ticket and product sheet. Real setting time is measured by ASTM C403 (penetration resistance on sieved mortar) - not in the lab, so what is recorded here is an observation, not a number.'),
         fix: [L('ارجع للجرعة الموصى بها', 'Return to the recommended dose'), L('متستعجلش التشطيب — اتبع الملاحظة', 'Do not rush finishing - follow the observation'), L('لو الشك اتأخر جدًا، راجع مع المصمم قبل فك القوالب', 'If set is very late, review with the designer before removing forms')],
-        ref: L('ASTM C403/C403M (زمن الشك) — غير متاح في المعمل', 'ASTM C403/C403M (time of setting) - not available in the lab')
+        ref: L('ASTM C403/C403M (زمن الشك على المونة المصفّاة) — غير متاح في المعمل', 'ASTM C403/C403M (time of setting) - not available in the lab')
       });
 
       if (fast || hot) out.diags.push({
@@ -466,11 +467,11 @@
       out.rows.push({ n: L('حرارة الخرسانة المسجلة', 'Recorded concrete temp'), v: f(v.t2Conc, 1) + L(' °م', ' °C'), s: L('قراءة ترمومتر', 'thermometer reading'), tag: 'meas' });
       out.rows.push({ n: L('حرارة الجو', 'Air temp'), v: f(v.t2Air, 1) + L(' °م', ' °C'), s: L('قراءة', 'reading'), tag: 'meas' });
       out.rows.push({ n: L('تعريف الطقس البارد', 'Cold weather definition'), v: L('أقل من 4 °م', 'below 4 °C'), s: L('ACI 306R-16 §1.1 و§2.2', 'ACI 306R-16 1.1 and 2.2'), tag: 'code' });
-      out.rows.push({ n: L('زمن الشك', 'Setting time'), v: L('مش مقاس', 'not measured'), s: L('محتاج ASTM C403 أو فيكات — مش في المعمل', 'needs ASTM C403 or Vicat - not in the lab'), tag: 'none' });
+      out.rows.push({ n: L('زمن الشك', 'Setting time'), v: L('مش مقاس', 'not measured'), s: L('محتاج ASTM C403 — مش في المعمل', 'needs ASTM C403 - not in the lab'), tag: 'none' });
       out.notes.push({ t: L('الكارت ده بيعتمد على الملاحظة والزمن، مش على قياس شك. أي رقم زمني هنا «تقدير» ومش «مقاس».', 'This card relies on observation and time, not on a setting measurement. Any time value here is an estimate, not a measurement.') });
       return out;
     },
-    refs: [L('ACI 306R-16 — Guide to Cold Weather Concreting (§1.1، §2.2، §3.2، §7)', 'ACI 306R-16 - Guide to Cold Weather Concreting (1.1, 2.2, 3.2, 7)'), L('ACI 305R-20 §3.1 و§3.3', 'ACI 305R-20 3.1 and 3.3'), L('ASTM C94 §12.8 — أقل حرارة صب', 'ASTM C94 12.8 - minimum placing temperature'), L('ASTM C403/C403M — زمن الشك بمقاومة الاختراق (غير متاح)', 'ASTM C403/C403M - time of setting by penetration resistance (not available)')]
+    refs: [L('ACI 306R-16 — Guide to Cold Weather Concreting (§1.1، §2.2، §3.2، §7)', 'ACI 306R-16 - Guide to Cold Weather Concreting (1.1, 2.2, 3.2, 7)'), L('ACI 305R-20 §3.1 و§3.3', 'ACI 305R-20 3.1 and 3.3'), L('ASTM C94 §12.8 — أقل حرارة صب', 'ASTM C94 12.8 - minimum placing temperature'), L('ASTM C403/C403M — زمن الشك بمقاومة الاختراق (غير متاح)', 'ASTM C403/C403M - time of setting by penetration resistance on sieved mortar (not available)')]
   });
 
   /* ===== ٥) المقاومة ===== */
@@ -491,7 +492,8 @@
       c2R1: { l: L('نتيجة ١', 'Result 1'), d: '285' },
       c2R2: { l: L('نتيجة ٢', 'Result 2'), d: '272' },
       c2R3: { l: L('نتيجة ٣', 'Result 3'), d: '258' },
-      c2Age: { l: L('العمر عند الاختبار (يوم)', 'Test age (days)'), d: '28' },
+      c2Age: { l: L('العمر عند الاختبار', 'Test age'), type: 'sel', d: '28', opts: [{ v: '28', l: L('٢٨ يوم — مؤكد', '28 days - confirmed') }, { v: 'other', l: L('عمر تاني / غير مؤكد', 'other / not confirmed') }] },
+      c2Conf: { l: L('النتائج دي إيه؟', 'What are these results?'), type: 'sel', d: 'no', opts: [{ v: 'yes', l: L('متوسط ٣ اختبارات أسطوانية متتالية', 'average of three consecutive cylinder tests') }, { v: 'no', l: L('عينات فردية / مش متأكد', 'individual specimens / not confirmed') }] },
       c2Wc: { l: L('نسبة م/أ', 'w/cm'), d: '0.49' },
       c2Cure: { l: L('المعالجة', 'Curing'), type: 'sel', d: 'wet', opts: [{ v: 'wet', l: L('معالجة مية', 'water curing') }, { v: 'compound', l: L('مركب معالجة', 'curing compound') }, { v: 'none', l: L('مفيش', 'none') }] }
     },
@@ -504,6 +506,18 @@
       // 500 psi = 3.447 MPa = 35.2 kg/cm2 ; 0.9f'c فوق 5000 psi (=352 kg/cm2)
       var margin = (fc != null && fc > 352) ? 0.1 * fc : 35.2;
       var limit = fc != null ? fc - margin : null;
+      var basisStop = null;
+      if (v.c2Type === 'cube') basisStop = L('النتائج على مكعبات — حدود ACI 318 دي للأسطوانات. مش قادر أحكم، ومتقارنش مكعب بحد أسطوانة.', 'Results are cubes - the ACI 318 limits are for cylinders. Cannot judge, and do not compare a cube with a cylinder limit.');
+      else if (v.c2Age !== '28') basisStop = L('العمر عند الاختبار غير مؤكد — حدود القبول دي لعمر ٢٨ يوم. مش قادر أحكم قبل ما العمر يتأكد.', 'Test age is not confirmed - these acceptance limits are for 28 days. Cannot judge until the age is confirmed.');
+      else if (v.c2Conf !== 'yes') basisStop = L('النتائج مش مؤكدة كمتوسط ٣ اختبارات أسطوانية متتالية — ٣ عينات فردية مش نفس الحاجة. مش قادر أحكم.', 'Results are not confirmed as the average of three consecutive cylinder tests - three individual specimens are not the same thing. Cannot judge.');
+      if (basisStop) {
+        out.verdict = { cls: 'warn', title: basisStop };
+        out.pills = [{ t: L('الحكم متوقف — الأساس مش مطابق لشروط ACI 318', 'verdict stopped - the basis does not match the ACI 318 conditions'), c: 'amber' }];
+        out.rows.push({ n: L('متوسط المدخلات', 'Entered average'), v: avg == null ? '-' : f(avg, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('محسوب من نتائجك — للعرض بس', 'calculated from your results - display only'), tag: 'calc' });
+        out.rows.push({ n: L('نوع العينة', 'Specimen type'), v: v.c2Type === 'cube' ? L('مكعب', 'cube') : L('أسطوانة', 'cylinder'), s: L('مدخل', 'entered'), tag: 'meas' });
+        out.notes.push({ t: L('مرجع: ACI FAQ عن قبول متوسط ٣ اختبارات متتالية، وASTM C1074 (تقدير المقاومة بالعمر/النضج) لو العمر مش ٢٨ يوم.', 'Reference: ACI FAQ on acceptance by the average of three consecutive tests, and ASTM C1074 (maturity) when the age is not 28 days.') });
+        return out;
+      }
       var failAvg = (avg != null && fc != null) ? avg < fc : null;
       var failLow = (low != null && limit != null) ? low < limit : null;
       var fail = failAvg || failLow;
@@ -542,7 +556,7 @@
       out.rows.push({ n: L('أقل نتيجة', 'Lowest result'), v: low == null ? '-' : f(low, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('نتيجة اختبار', 'test result'), tag: 'meas' });
       out.rows.push({ n: L('حد الفردي (f\'c − 500 psi)', 'Individual limit (f\'c - 500 psi)'), v: limit == null ? '-' : f(limit, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('ACI 318-19 §26.12.3.1', 'ACI 318-19 26.12.3.1'), tag: 'code' });
       out.rows.push({ n: L('حد ECP 203', 'ECP 203 limit'), v: L('مش متحقق', 'not verified'), s: L('الكود مش محمّل — مفيش رقم مخترع', 'code not loaded - no invented number'), tag: 'unv' });
-      out.rows.push({ n: L('العمر عند الاختبار', 'Test age'), v: f(v.c2Age, 0) + L(' يوم', ' days'), s: L('من سجل الاختبار', 'from the test record'), tag: 'meas' });
+      out.rows.push({ n: L('العمر عند الاختبار', 'Test age'), v: v.c2Age === '28' ? L('٢٨ يوم — مؤكد', '28 days - confirmed') : L('غير مؤكد', 'not confirmed'), s: L('من سجل الاختبار', 'from the test record'), tag: v.c2Age === '28' ? 'meas' : 'unv' });
       return out;
     },
     refs: [L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength results'), L('ACI 318-19 §26.12.6.1 — العينات القلبية (85٪ / 75٪)', 'ACI 318-19 26.12.6.1 - cores (85% / 75%)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ACI 308R — المعالجة', 'ACI 308R - curing'), L('ECP 203 — مش متحقق عندنا (الكود مش محمّل)', 'ECP 203 - not verified here (code not loaded)')]
@@ -576,12 +590,24 @@
       var haveReq = v.r2Req != null;
       var below = (v.r2Meas != null && haveReq) ? v.r2Meas < v.r2Req : null;
 
-      var rTitle;
-      if (danger) rTitle = L('علامة خطر مسجلة (', 'danger sign recorded (') + (v.r2Signs === 'deflect' ? L('ترخيم', 'deflection') : v.r2Signs === 'crack' ? L('شقوق', 'cracks') : L('صوت/اهتزاز', 'noise/movement')) + L(') — وقف العمل فورًا', ') - stop work now');
-      else if (noStrength) rTitle = L('العمر ', 'age ') + f(v.r2Age, 0) + L(' يوم ومفيش مقاومة مقاسة — سيب الدعامات لحد ما تقيس', ' days and no measured strength - keep the props until you measure');
-      else if (below) rTitle = L('المقاسة ', 'measured ') + f(v.r2Meas, 1) + L(' أقل من المطلوبة ', ' below required ') + f(v.r2Req, 1) + L(' بـ ', ' by ') + f(v.r2Req - v.r2Meas, 1) + L(' كجم/سم²', ' kg/cm²');
-      else rTitle = L('المقاسة ', 'measured ') + f(v.r2Meas, 1) + L(' كجم/سم² — تساوي أو تزيد عن المطلوبة', ' kg/cm² - meets or exceeds the required value');
-      out.verdict = { cls: (danger || below) ? 'hot' : (noStrength ? 'warn' : 'ok'), title: rTitle };
+      var rTitle, rCls;
+      if (danger) {
+        rCls = 'hot';
+        rTitle = L('علامة خطر مسجلة (', 'danger sign recorded (') + (v.r2Signs === 'deflect' ? L('ترخيم', 'deflection') : v.r2Signs === 'crack' ? L('شقوق', 'cracks') : L('صوت/اهتزاز', 'noise/movement')) + L(') — وقف العمل، إبعاد الناس، والمهندس الإنشائي المسؤول', ') - stop work, keep people away, the responsible structural engineer decides');
+      } else if (noStrength) {
+        rCls = 'warn';
+        rTitle = L('مفيش مقاومة مقاسة للعنصر — مش قادر أحكم، متستخدمش التطبيق في قرار الفك', 'no measured strength for the member - cannot judge, do not use this app for a stripping decision');
+      } else if (!haveReq) {
+        rCls = 'warn';
+        rTitle = L('فيه مقاومة مقاسة ', 'measured strength ') + f(v.r2Meas, 1) + L(' كجم/سم² ومفيش مقاومة مطلوبة للفك من المصمم — مش قادر أحكم، متستخدمش التطبيق في قرار الفك', ' kg/cm² and no required stripping strength from the designer - cannot judge, do not use this app for a stripping decision');
+      } else if (below) {
+        rCls = 'hot';
+        rTitle = L('المقاسة ', 'measured ') + f(v.r2Meas, 1) + L(' أقل من المطلوبة ', ' below required ') + f(v.r2Req, 1) + L(' بـ ', ' by ') + f(v.r2Req - v.r2Meas, 1) + L(' كجم/سم² — متفكش', ' kg/cm² - do not strip');
+      } else {
+        rCls = 'warn';
+        rTitle = L('بيانات مطابقة للحد (', 'data at the limit (') + f(v.r2Meas, 1) + L(' ≥ ', ' >= ') + f(v.r2Req, 1) + L(') — القرار للمهندس الإنشائي المسؤول', ') - the responsible structural engineer decides');
+      }
+      out.verdict = { cls: rCls, title: rTitle };
 
       out.pills.push(danger ? { t: L('علامة خطر مسجلة', 'danger sign recorded'), c: 'red' } : { t: L('مفيش علامة خطر', 'no danger sign'), c: 'green' });
       out.pills.push(noStrength ? { t: L('مقاومة الفك: مش مقاسة', 'stripping strength: not measured'), c: 'red' } : { t: L('مقاومة مقاسة ', 'measured strength ') + f(v.r2Meas, 1), c: below ? 'red' : 'green' });
@@ -596,7 +622,7 @@
         title: L('علامة خطر — وقف العمل فورًا', 'Danger sign - stop work now'),
         why: L('علامة مسجلة: ', 'Recorded sign: ') + (v.r2Signs === 'deflect' ? L('ترخيم واضح', 'visible deflection') : v.r2Signs === 'crack' ? L('شقوق', 'cracks') : L('صوت أو اهتزاز', 'noise or movement')) + L(' مع حالة الدعامات: ', ' with props: ') + (v.r2Props === 'kept' ? L('لسه مركبة', 'still in place') : v.r2Props === 'partial' ? L('فك جزئي', 'partially removed') : L('اتفكت كلها', 'all removed')) + '.',
         problems: [L('خطر سقوط عنصر أو انهيار جزئي', 'Risk of collapse or partial failure'), L('خطر على الناس في الموقع', 'Risk to people on site')],
-        check: L('أوقف الفك، أعد الدعامات لو ممكن بأمان، وأبعد الناس عن المنطقة. متقيسش ومتحاولش تصلّح من نفسك.', 'Stop stripping, re-prop if it can be done safely, and keep people away. Do not test or repair it yourself.'),
+        check: L('أوقف العمل، أبعد الناس عن المنطقة، وبلّغ المهندس الإنشائي المسؤول. متدعمش العنصر بنفسك ومتحاولش تصلّحه.', 'Stop work, keep people away from the area, and tell the responsible structural engineer. Do not shore or repair the member yourself.'),
         fix: [L('إبعاد الناس ووقف العمل في المنطقة', 'Keep people away and stop work in the area'), L('المهندس الإنشائي المسؤول يبص ويقرر', 'The responsible structural engineer inspects and decides'), L('مترجعش للفك غير بقرار مكتوب', 'Do not resume stripping without a written decision')],
         ref: L('ACI 347R-14 §5.7 (فك الشدات والدعامات) — القرار قرار مقاومة ومهندس', 'ACI 347R-14 5.7 (removal of forms and supports) - a strength and engineer decision')
       });
@@ -606,8 +632,8 @@
         title: L('المقاسة أقل من المطلوبة للفك', 'Measured strength below the required value'),
         why: L('المقاسة ', 'Measured ') + f(v.r2Meas, 1) + L(' والمطلوبة ', ' vs required ') + f(v.r2Req, 1) + L(' كجم/سم² (المطلوبة من المصمم — UNVERIFIED).', ' kg/cm² (required value from the designer - UNVERIFIED).'),
         problems: [L('العنصر مش قادر يشيل نفسه والحمل عليه', 'Member cannot carry its own weight and the load on it')],
-        check: L('سيب الدعامات، وراجع المقاومة بعد فترة، أو استشير المصمم.', 'Keep the props, re-check strength later, or consult the designer.'),
-        fix: [L('إعادة الدعامات', 'Re-prop'), L('فك على مراحل بعد تحقق المقاومة', 'Remove in stages after strength is verified')],
+        check: L('سيب الدعامات زي ما هي، وراجع المقاومة بعد فترة مع المصمم. متفكش على مراحل من غير قراره.', 'Leave the props as they are, re-check strength later with the designer. Do not remove in stages without his decision.'),
+        fix: [L('متلمسش الدعامات', 'Do not touch the props'), L('مراجعة المقاومة لاحقًا مع المصمم', 'Re-check strength later with the designer')],
         ref: L('ACI 347R-14 §5.7', 'ACI 347R-14 5.7')
       });
 
@@ -691,6 +717,7 @@
   function drawOut(p) {
     var v = readVals(p), r;
     var missing = (p.essentials || []).filter(function (k) { return v[k] == null; });
+    if (p.id === 'strip' && v.r2Signs && v.r2Signs !== 'none') { missing = []; }
     if (missing.length) {
       $('out').innerHTML = '<div class="note empty"><b>' + L('دخل الأرقام دي الأول: ', 'Enter these first: ') + '</b>'
         + missing.map(function (k) { return esc(p.fields[k].l); }).join(' · ') + '</div>';
@@ -752,11 +779,11 @@
     document.documentElement.lang = S.lang;
     document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
     $('appName').textContent = L('تشخيص مشاكل الخرسانة', 'Concrete Diagnosis');
-    $('appSub').textContent = L('نسخة ٠٫٢ — ستة مسارات تشخيص', 'v0.2 - six diagnosis paths');
-    $('tagDiag').textContent = L('تشخيص مش سجل', 'diagnosis, not a record');
+    $('appSub').textContent = L('نسخة ٠٫٣ — ستة مسارات تشخيص', 'v0.3 - six diagnosis paths');
+    $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = L('ح', 'C');
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٢ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.2 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.3 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'keys') { renderKeys(); return; }
@@ -764,6 +791,46 @@
     drawOut(p);
     renderRefs(p);
   }
+
+  function toast(msg) {
+    var d = document.getElementById('toast');
+    if (!d) { d = document.createElement('div'); d.id = 'toast'; document.body.appendChild(d); }
+    d.textContent = msg;
+    d.className = 'toast show';
+    clearTimeout(d._t);
+    d._t = setTimeout(function () { d.className = 'toast'; }, 3500);
+  }
+
+  $('verBtn').onclick = async function () {
+    var btn = this, label = '\u21bb ' + APP_VER;
+    btn.disabled = true;
+    btn.textContent = L('بيفحص…', 'checking…');
+    try {
+      if (!('serviceWorker' in navigator)) {
+        toast(L('المتصفح ده مش بيدعم التحديث التلقائي', 'This browser does not support auto-update'));
+        return;
+      }
+      var reg = await navigator.serviceWorker.getRegistration();
+      if (reg) { await reg.update(); }
+      var w = reg && (reg.installing || reg.waiting);
+      if (w) {
+        w.postMessage({ type: 'SKIP_WAITING' });
+        try {
+          var keys = await caches.keys();
+          await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+        } catch (e) { /* الكاش مش متاح */ }
+        toast(L('فيه نسخة جديدة — بيعيد التحميل', 'New version found - reloading'));
+        setTimeout(function () { location.reload(); }, 600);
+      } else {
+        toast(L('أنت على آخر نسخة ', 'You are on the latest version ') + APP_VER);
+      }
+    } catch (e) {
+      toast(L('مش قادر يفحص التحديث دلوقتي', 'Could not check for an update now'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  };
 
   $('langBtn').onclick = function () {
     var p = curPath();
@@ -780,4 +847,10 @@
   });
   if (!PATHS.filter(function (x) { return x.id === S.path; }).length && S.path !== 'keys') S.path = PATHS[0].id;
   render();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () { /* أوفلاين مش متاح */ });
+    });
+  }
 })();
