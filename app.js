@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.7';
+  var APP_VER = 'v0.8';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -924,6 +924,37 @@
     var fail = !a1 || !a2 || !bOk;
     return { cls: fail ? 'hot' : 'ok', res: result, n: res.length, bAvg: bAvg, pct: pct, g: g, a1: a1, a2: a2, bOk: bOk };
   }
+  function dlFile(name, text, type) {
+    var b = new Blob([text], { type: type });
+    var u = URL.createObjectURL(b), a = document.createElement('a');
+    a.href = u; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(u); if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+  }
+  function todayISO() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function expJson() {
+    var d = { app: 'MDiRa', version: APP_VER, exported: new Date().toISOString(), records: loadLog() };
+    dlFile('mdira-records-' + todayISO() + '.json', JSON.stringify(d, null, 1), 'application/json');
+  }
+  function expCsv() {
+    var head = ['date', 'cast', 'type', 'element', 'grade', 'w1', 'w2', 'w3', 'kN1', 'kN2', 'kN3', 's1', 's2', 's3', 'avg', 'pct', 'source'];
+    var rows = [head];
+    loadLog().forEach(function (r) {
+      rows.push([r.t, r.cast, r.type, r.el, r.grade, r.w && r.w[0], r.w && r.w[1], r.w && r.w[2], r.kN && r.kN[0], r.kN && r.kN[1], r.kN && r.kN[2], r.s && r.s[0], r.s && r.s[1], r.s && r.s[2], r.avg, r.pct, r.src]);
+    });
+    var csv = rows.map(function (row) {
+      return row.map(function (x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }).join(',');
+    }).join('\r\n');
+    dlFile('mdira-records-' + todayISO() + '.csv', '\ufeff' + csv, 'text/csv;charset=utf-8');
+  }
+  function readImport(txt) {
+    var d;
+    try { d = JSON.parse(txt); } catch (e) { return { err: L('الملف مش JSON صالح.', 'The file is not valid JSON.') }; }
+    var recs = d && d.records;
+    if (!Array.isArray(recs)) return { err: L('الملف مش تصدير سجل MDiRa (مفيش records).', 'Not an MDiRa records export (no records array).') };
+    var bad = recs.filter(function (r) { return !r || typeof r !== 'object' || !r.id; });
+    if (bad.length) return { err: L('في سجلات ناقصة في الملف (', 'Some records are malformed (') + f(bad.length, 0) + L(').', ').') };
+    return { records: recs, version: d.version || '-', exported: d.exported || '-' };
+  }
   function renderLog() {
     seedLog();
     var log = loadLog();
@@ -934,6 +965,13 @@
     h += '<div><label for="lg_type">' + esc(L('نوع العينة', 'Specimen type')) + '</label><select id="lg_type"><option value="cube15">' + esc(TYPELAB.cube15) + '</option><option value="cyl15">' + esc(TYPELAB.cyl15) + '</option></select></div>';
     h += '<div><label for="lg_src">' + esc(L('المصدر', 'Source')) + '</label><input id="lg_src" value="' + esc(L('إدخال يدوي من ورقة', 'manual entry from a sheet')) + '"></div>';
     h += '</div><div class="pills" style="margin-top:12px"><button class="tab on" id="lg_save" type="button">' + esc(L('حفظ النتيجة', 'Save result')) + '</button><button class="tab" id="lg_cancel" type="button">' + esc(L('تفريغ', 'Clear')) + '</button></div><div id="lg_msg" class="note" style="display:none"></div></section>';
+
+    h += '<section class="card"><h2>' + esc(L('تصدير واستيراد', 'Export and import')) + '</h2><div class="pills">'
+      + '<button class="tab on" id="lg_expj" type="button">' + esc(L('تصدير JSON', 'Export JSON')) + '</button>'
+      + '<button class="tab on" id="lg_expc" type="button">' + esc(L('تصدير CSV', 'Export CSV')) + '</button>'
+      + '<button class="tab on" id="lg_imp" type="button">' + esc(L('استيراد', 'Import')) + '</button>'
+      + '</div><input type="file" id="lg_file" accept=".json,application/json" style="display:none">'
+      + '<div id="lg_impbox" class="note" style="display:none;margin-top:12px"></div></section>';
 
     h += '<div class="tbl"><table><thead><tr><th>' + esc(L('الاختبار', 'Test')) + '</th><th>' + esc(L('النوع', 'Type')) + '</th><th>' + esc(L('المقاومة', 'Strength')) + '</th><th></th></tr></thead><tbody>';
     if (!log.length) h += '<tr><td colspan="4">' + esc(L('مفيش سجلات', 'no records')) + '</td></tr>';
@@ -983,6 +1021,39 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-del]'), function (b) {
       b.onclick = function () { saveLog(loadLog().filter(function (x) { return x.id !== b.getAttribute('data-del'); })); refresh(); };
     });
+    $('lg_expj').onclick = expJson;
+    $('lg_expc').onclick = expCsv;
+    $('lg_imp').onclick = function () { $('lg_file').click(); };
+    $('lg_file').onchange = function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var res = readImport(String(fr.result || ''));
+        var box = $('lg_impbox');
+        box.style.display = 'block';
+        if (res.err) {
+          box.innerHTML = '<b>' + esc(L('مش قادر أستورد', 'Cannot import')) + '</b> — ' + esc(res.err) + '<br>' + esc(L('البيانات الحالية زي ما هي.', 'Your current data is untouched.'));
+          return;
+        }
+        var ts = res.records.map(function (r) { return r.t; }).filter(Boolean).sort();
+        box.innerHTML = '<b>' + esc(L('ملف فيه ', 'File has ') + f(res.records.length, 0) + L(' سجل', ' records')) + '</b><br>'
+          + esc(L('من ', 'from ') + (ts[0] || '-') + L(' إلى ', ' to ') + (ts[ts.length - 1] || '-')) + '<br>'
+          + esc(L('إصدار الملف: ', 'file version: ') + res.version)
+          + '<div class="pills" style="margin-top:10px"><button class="tab on" id="lg_merge" type="button">' + esc(L('دمج مع الموجود', 'Merge')) + '</button>'
+          + '<button class="tab" id="lg_replace" type="button">' + esc(L('استبدال', 'Replace')) + '</button>'
+          + '<button class="tab" id="lg_cancel2" type="button">' + esc(L('إلغاء', 'Cancel')) + '</button></div>';
+        $('lg_merge').onclick = function () {
+          var cur = loadLog(), ids = {};
+          cur.forEach(function (r) { ids[r.id] = 1; });
+          res.records.forEach(function (r) { if (!ids[r.id]) cur.push(r); });
+          saveLog(cur); renderLog();
+        };
+        $('lg_replace').onclick = function () { saveLog(res.records); renderLog(); };
+        $('lg_cancel2').onclick = function () { box.style.display = 'none'; };
+      };
+      fr.readAsText(file);
+    };
     Array.prototype.forEach.call(document.querySelectorAll('[data-edit]'), function (b) {
       b.onclick = function () {
         var r = loadLog().filter(function (x) { return x.id === b.getAttribute('data-edit'); })[0];
@@ -1023,7 +1094,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٧ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.7 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٨ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
