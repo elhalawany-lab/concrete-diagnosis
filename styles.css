@@ -76,3 +76,5 @@ td.v span.t{display:block;font-weight:400;font-size:11px;color:var(--mut);margin
 .tab.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
 select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fbfaf8;color:var(--ink);font-size:15px;font-family:inherit}
 .tagcell{width:78px;text-align:end}
+.note.empty{background:#fff8ec;border-color:#efd9b0;color:#5a4a2a;font-size:14px;line-height:1.8}
+.note.empty b{color:var(--accent2)}
