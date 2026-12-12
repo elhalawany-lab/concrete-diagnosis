@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.4';
+  var APP_VER = 'v0.5';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -853,12 +853,12 @@
     var p = curPath();
     document.documentElement.lang = S.lang;
     document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
-    $('appName').textContent = L('تشخيص مشاكل الخرسانة', 'Concrete Diagnosis');
-    $('appSub').textContent = L('نسخة ٠٫٤ — ستة مسارات + تقدير ٢٨ يوم', 'v0.4 - six paths + 28-day estimate');
+    $('appName').textContent = 'MDiRa';
+    $('appSub').textContent = L('ستة مسارات + تقدير ٢٨ يوم', 'six paths + 28-day estimate');
     $('verBtn').textContent = '\u21bb ' + APP_VER;
-    $('brandMark').textContent = L('ح', 'C');
+    $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٤ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.4 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٥ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.5 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'keys') { renderKeys(); return; }
