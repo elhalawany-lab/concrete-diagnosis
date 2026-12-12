@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.8.2';
+  var APP_VER = 'v0.8.3';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -890,29 +890,40 @@
     var avg = ss.length ? ss.reduce(function (a, b) { return a + b; }, 0) / ss.length : null;
     return { ss: ss, avg: avg, pct: (avg != null && r.grade) ? avg / r.grade * 100 : null };
   }
-  function grpKey(r) { return (r.grade || 0) + '|' + (r.el || '-'); }
-  function grpVerdict(list) {
-    // ECP 8-8 على نتائج المجموعة (كل نتيجة = متوسط قلبة واحدة)
-    var rows = list.slice().sort(function (a, b) { return (a.t || '') < (b.t || '') ? -1 : 1; });
-    var res = rows.map(function (r) { var c = recCalc(r); return c.avg; }).filter(function (x) { return x != null; });
-    var g = rows[0] ? rows[0].grade : null;
-    if (!g) return { cls: 'warn', t: L('مش قادر أحكم — مفيش رتبة', 'cannot judge - no grade'), res: null, n: res.length };
-    if (res.length < 3) {
-      var lab = res.length === 1 ? L('نتيجة واحدة', 'one result') : (res.length === 2 ? L('نتيجتين', 'two results') : L('بدون نتائج', 'no results'));
-      return { cls: 'warn', t: L('مش قادر أحكم — ناقص سجل (', 'cannot judge - record missing (') + lab + ')', res: res.length ? res[res.length - 1] : null, n: res.length };
-    }
-    var last = rows[rows.length - 1];
-    var ss = recCalc(last).ss;
+  function grpKey(r) { return (r.grade || 0) + '|' + (r.el || '-') + '|' + (r.sup || '-'); }
+  function cleanAvg(ss) {
+    /* نفس قاعدة استبعاد الشاذة على كل نتيجة: العينة اللي تنحرف أكتر من ٢٠٪ عن متوسط القلبة بتتشال */
+    if (!ss || !ss.length) return null;
     var m = ss.reduce(function (a, b) { return a + b; }, 0) / ss.length;
     var kept = ss.filter(function (x) { return Math.abs(x - m) <= 0.2 * m; });
-    var result = kept.reduce(function (a, b) { return a + b; }, 0) / kept.length;
+    if (!kept.length) return m;
+    return kept.reduce(function (a, b) { return a + b; }, 0) / kept.length;
+  }
+  function grpVerdict(list) {
+    /* فرز أولي على ECP ٨-٨ لكل مجموعة (نفس الرتبة والعنصر والمورد) */
+    var rows = list.slice().sort(function (a, b) { return (a.t || '') < (b.t || '') ? -1 : 1; });
+    var res = rows.map(function (r) { var c = recCalc(r); return c.ss.length ? cleanAvg(c.ss) : null; }).filter(function (x) { return x != null; });
+    var g = rows[0] ? rows[0].grade : null;
+    if (!g) return { cls: 'warn', t: L('فرز أولي: مش مكتمل — مفيش رتبة', 'preliminary: incomplete - no grade'), res: null, n: res.length };
+    if (res.length < 3) {
+      var lab = res.length === 1 ? L('نتيجة واحدة', 'one result') : (res.length === 2 ? L('نتيجتين', 'two results') : L('بدون نتائج', 'no results'));
+      return { cls: 'warn', t: L('فرز أولي: مش مكتمل — ناقص سجل (', 'preliminary: incomplete - record missing (') + lab + ')', res: res.length ? res[res.length - 1] : null, n: res.length };
+    }
+    var result = res[res.length - 1];
     var prev2 = res.slice(-3, -1);
     var bAvg = (result + prev2[0] + prev2[1]) / 3;
     var below = res.filter(function (x) { return x < g; }).length;
     var pct = below / res.length * 100;
-    var a1 = result >= 0.9 * g, a2 = pct <= 5, bOk = bAvg >= g;
+    var minRes = Math.min.apply(null, res);
+    var a1 = minRes >= 0.9 * g;
+    var a2 = pct <= 5;
+    var bOk = bAvg >= g;
+    var why = [];
+    if (!a1) why.push(L('في نتيجة تحت ٩٠٪ من الرتبة', 'a result is below 90% of the grade'));
+    if (!a2) why.push(L('أكتر من ٥٪ من النتائج تحت الرتبة', 'more than 5% of results are below the grade'));
+    if (!bOk) why.push(L('متوسط آخر ٣ أقل من الرتبة', 'last-3 average is below the grade'));
     var fail = !a1 || !a2 || !bOk;
-    return { cls: fail ? 'hot' : 'ok', res: result, n: res.length, bAvg: bAvg, pct: pct, g: g, a1: a1, a2: a2, bOk: bOk };
+    return { cls: fail ? 'hot' : 'ok', t: fail ? L('فرز أولي: مرفوض', 'preliminary: rejected') : L('فرز أولي: مقبول', 'preliminary: accepted'), why: why, res: result, n: res.length, bAvg: bAvg, pct: pct, g: g, a1: a1, a2: a2, bOk: bOk, minRes: minRes };
   }
   function dlFile(name, text, type) {
     var b = new Blob([text], { type: type });
@@ -926,10 +937,10 @@
     dlFile('mdira-records-' + todayISO() + '.json', JSON.stringify(d, null, 1), 'application/json');
   }
   function expCsv() {
-    var head = ['date', 'cast', 'type', 'element', 'grade', 'w1', 'w2', 'w3', 'kN1', 'kN2', 'kN3', 's1', 's2', 's3', 'avg', 'pct', 'source'];
+    var head = ['date', 'cast', 'type', 'element', 'supplier', 'grade', 'w1', 'w2', 'w3', 'kN1', 'kN2', 'kN3', 's1', 's2', 's3', 'avg', 'pct', 'source'];
     var rows = [head];
     loadLog().forEach(function (r) {
-      rows.push([r.t, r.cast, r.type, r.el, r.grade, r.w && r.w[0], r.w && r.w[1], r.w && r.w[2], r.kN && r.kN[0], r.kN && r.kN[1], r.kN && r.kN[2], r.s && r.s[0], r.s && r.s[1], r.s && r.s[2], r.avg, r.pct, r.src]);
+      rows.push([r.t, r.cast, r.type, r.el, r.sup, r.grade, r.w && r.w[0], r.w && r.w[1], r.w && r.w[2], r.kN && r.kN[0], r.kN && r.kN[1], r.kN && r.kN[2], r.s && r.s[0], r.s && r.s[1], r.s && r.s[2], r.avg, r.pct, r.src]);
     });
     var csv = rows.map(function (row) {
       return row.map(function (x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }).join(',');
@@ -947,9 +958,9 @@
   }
   function renderLog() {
     var log = loadLog();
-    $('intro').innerHTML = '<p><b>' + L('سجل نتائج التكسير', 'Strength test log') + '</b> — ' + L('كل سجل: التاريخ، الصب، نوع العينة، الرتبة، الأوزان والأحمال والمقاومة. الحكم على ECP ٨-٨ لكل مجموعة (نفس الرتبة والعنصر) لوحدها.', 'Each record: date, cast date, specimen type, grade, weights, loads and strength. ECP 8-8 verdict is per group (same grade and element).') + '</p>';
+    $('intro').innerHTML = '<p><b>' + L('سجل نتائج التكسير', 'Strength test log') + '</b> — ' + L('كل سجل: التاريخ، الصب، نوع العينة، الرتبة، الأوزان والأحمال والمقاومة. الفرز على ECP ٨-٨ لكل مجموعة (نفس الرتبة والعنصر والمورد) لوحدها، وده فرز أولي مش حكم نهائي.', 'Each record: date, cast date, specimen type, grade, weights, loads and strength. The ECP 8-8 sort is per group (same grade, element and supplier), and it is a preliminary sort, not a final verdict.') + '</p>';
     var h = '<section class="card"><h2>' + esc(L('إضافة / تعديل نتيجة', 'Add / edit a result')) + '</h2><div class="grid2">';
-    var F = [['lg_t', L('تاريخ الاختبار', 'Test date'), 'date'], ['lg_cast', L('تاريخ الصب', 'Cast date'), 'date'], ['lg_el', L('العنصر / الخلطة', 'Element / mix'), 'text'], ['lg_grade', L('الرتبة المطلوبة كجم/سم²', 'Required grade kg/cm²'), 'number'], ['lg_w1', L('وزن ١ (جم)', 'Weight 1 (g)'), 'number'], ['lg_w2', L('وزن ٢ (جم)', 'Weight 2 (g)'), 'number'], ['lg_w3', L('وزن ٣ (جم)', 'Weight 3 (g)'), 'number'], ['lg_k1', L('حمل ١ (kN)', 'Load 1 (kN)'), 'number'], ['lg_k2', L('حمل ٢ (kN)', 'Load 2 (kN)'), 'number'], ['lg_k3', L('حمل ٣ (kN)', 'Load 3 (kN)'), 'number']];
+    var F = [['lg_t', L('تاريخ الاختبار', 'Test date'), 'date'], ['lg_cast', L('تاريخ الصب', 'Cast date'), 'date'], ['lg_el', L('العنصر / الخلطة', 'Element / mix'), 'text'], ['lg_sup', L('المورد / المقاول', 'Supplier / contractor'), 'text'], ['lg_grade', L('الرتبة المطلوبة كجم/سم²', 'Required grade kg/cm²'), 'number'], ['lg_w1', L('وزن ١ (جم)', 'Weight 1 (g)'), 'number'], ['lg_w2', L('وزن ٢ (جم)', 'Weight 2 (g)'), 'number'], ['lg_w3', L('وزن ٣ (جم)', 'Weight 3 (g)'), 'number'], ['lg_k1', L('حمل ١ (kN)', 'Load 1 (kN)'), 'number'], ['lg_k2', L('حمل ٢ (kN)', 'Load 2 (kN)'), 'number'], ['lg_k3', L('حمل ٣ (kN)', 'Load 3 (kN)'), 'number']];
     F.forEach(function (x) { h += '<div><label for="' + x[0] + '">' + esc(x[1]) + '</label><input id="' + x[0] + '" inputmode="decimal" type="' + (x[2] === 'date' ? 'date' : 'text') + '" value=""></div>'; });
     h += '<div><label for="lg_type">' + esc(L('نوع العينة', 'Specimen type')) + '</label><select id="lg_type"><option value="cube15">' + esc(TYPELAB.cube15) + '</option><option value="cyl15">' + esc(TYPELAB.cyl15) + '</option></select></div>';
     h += '<div><label for="lg_src">' + esc(L('المصدر', 'Source')) + '</label><input id="lg_src" value="' + esc(L('إدخال يدوي من ورقة', 'manual entry from a sheet')) + '"></div>';
@@ -968,7 +979,7 @@
       var c = recCalc(r);
       var flag = (r.type === 'cyl15' && r.w && r.w[0] && r.w[0] < 9000) ? ' ⚠' : '';
       h += '<tr><td><b>' + esc(ltr(dmy(r.t))) + '</b><span class="t">' + esc(L('صب ', 'cast ') + ltr(dmy(r.cast))) + '</span></td>'
-        + '<td style="white-space:nowrap">' + esc(TYPELAB[r.type] || r.type) + '<span class="t" style="white-space:normal;display:block;font-weight:400;font-size:10.5px;color:#6b7076">' + esc(L('رتبة ', 'grade ') + f(r.grade, 0)) + (r.el ? '<br>' + esc(r.el) : '') + '</span></td>'
+        + '<td style="white-space:nowrap">' + esc(TYPELAB[r.type] || r.type) + '<span class="t" style="white-space:normal;display:block;font-weight:400;font-size:10.5px;color:#6b7076">' + esc(L('رتبة ', 'grade ') + f(r.grade, 0)) + (r.el ? '<br>' + esc(r.el) : '') + (r.sup ? '<br>' + esc(r.sup) : '') + '</span></td>'
         + '<td class="v">' + (c.avg == null ? '-' : f(c.avg, 1)) + '<span class="t">' + (c.pct == null ? '' : f(c.pct, 1) + L('٪ من المطلوب', '% of required')) + flag + '</span></td>'
         + '<td class="tagcell"><button class="tab" style="padding:4px 7px;font-size:11px" data-edit="' + esc(r.id) + '" type="button">' + esc(L('تعديل', 'edit')) + '</button> <button class="tab" data-del="' + esc(r.id) + '" type="button" style="padding:4px 7px;font-size:11px">' + esc(L('حذف', 'del')) + '</button></td></tr>';
     });
@@ -976,12 +987,13 @@
 
     var groups = {};
     log.forEach(function (r) { var k = grpKey(r); (groups[k] = groups[k] || []).push(r); });
-    h += '<section class="card"><h2>' + esc(L('الحكم على المجموعات (ECP ٨-٨)', 'Group verdicts (ECP 8-8)')) + '</h2>';
+    h += '<section class="card"><h2>' + esc(L('فرز أولي — مش حكم نهائي (ECP ٨-٨)', 'Preliminary sort - not a final verdict (ECP 8-8)')) + '</h2>';
     Object.keys(groups).forEach(function (k) {
       var list = groups[k], v = grpVerdict(list), g = list[0].grade;
-      h += '<div class="note"><b>' + esc(L('مجموعة رتبة ', 'grade group ') + f(g, 0) + L(' — ', ' - ') + (list[0].el || L('بدون عنصر', 'no element'))) + '</b> · ' + esc(L('عدد النتائج ', 'results ') + f(v.n, 0)) + '<br>'
+      h += '<div class="note"><b>' + esc(L('مجموعة رتبة ', 'grade group ') + f(g, 0) + L(' — ', ' - ') + (list[0].el || L('بدون عنصر', 'no element')) + (list[0].sup ? L(' · مورد: ', ' · supplier: ') + list[0].sup : '')) + '</b> · ' + esc(L('عدد النتائج ', 'results ') + f(v.n, 0)) + '<br>'
         + '<span class="pill ' + (v.cls === 'hot' ? 'red' : (v.cls === 'ok' ? 'green' : 'grey')) + '">' + esc(v.t) + '</span>';
-      if (v.n >= 3) h += '<div class="t">' + esc(L('النتيجة ', 'result ') + f(v.res, 1) + L(' · تحت fcu ', ' · below fcu ') + f(v.pct, 1) + L('٪ · متوسط آخر ٣ ', '% · last-3 avg ') + f(v.bAvg, 1)) + '</div>';
+      if (v.why && v.why.length) h += '<div class="t" style="color:#a12626">' + esc(v.why.join(' · ')) + '</div>';
+      if (v.n >= 3) h += '<div class="t">' + esc(L('أقل نتيجة ', 'lowest result ') + f(v.minRes, 1) + L(' · النتيجة الأخيرة ', ' · latest result ') + f(v.res, 1) + L(' · نسبة تحت الرتبة ', ' · below grade ') + f(v.pct, 1) + L('٪ · متوسط آخر ٣ ', '% · last-3 avg ') + f(v.bAvg, 1)) + '</div>';
       h += '</div>';
     });
     h += '<div class="note">' + esc(L('كل سجل هنا مُدخل يدويًا من ورقة — راجعه. الثلاثة مكعبات ١٥ سم (وزن ~٨٫٢ كجم، مساحة ٢٢٥ سم²).', 'Every record here was entered by hand from a sheet - review it. All three are 15 cm cubes (~8.2 kg, 225 cm²).')) + '</div></section>';
@@ -995,7 +1007,7 @@
       var r = {
         id: editing || ('r' + Date.now()),
         t: $('lg_t').value, cast: $('lg_cast').value, type: $('lg_type').value,
-        el: $('lg_el').value.trim(), grade: n($('lg_grade').value),
+        el: $('lg_el').value.trim(), sup: $('lg_sup').value.trim(), grade: n($('lg_grade').value),
         w: [n($('lg_w1').value), n($('lg_w2').value), n($('lg_w3').value)],
         kN: [n($('lg_k1').value), n($('lg_k2').value), n($('lg_k3').value)],
         s: [], avg: null, pct: null, src: $('lg_src').value, manual: true
@@ -1049,7 +1061,7 @@
         if (!r) return;
         editing = r.id;
         $('lg_t').value = r.t || ''; $('lg_cast').value = r.cast || ''; $('lg_type').value = r.type || 'cube15';
-        $('lg_el').value = r.el || ''; $('lg_grade').value = r.grade || '';
+        $('lg_el').value = r.el || ''; $('lg_sup').value = r.sup || ''; $('lg_grade').value = r.grade || '';
         ['w', 'kN'].forEach(function (arr, i) { for (var j = 0; j < 3; j++) { var el = $('lg_' + (i ? 'k' : 'w') + (j + 1)); if (el) el.value = (r[arr] && r[arr][j] != null) ? r[arr][j] : ''; } });
         $('lg_src').value = r.src || '';
         window.scrollTo(0, 0);
@@ -1083,7 +1095,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٨٫٢ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٨٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
