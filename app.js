@@ -1,6 +1,7 @@
-/* تشخيص مشاكل الخرسانة — مسار الحرارة، نسخة ٠٫١
+/* تشخيص مشاكل الخرسانة — نسخة ٠٫٢
    مساحة عمل مستقلة تمامًا عن MixOra: مفيش أي ملف أو مفتاح مشترك.
-   كل رقم على الشاشة ليه مصدر: معادلة منشورة، أو قراءة مقاسة، أو «تقدير». */
+   كل رقم على الشاشة ليه مصدر: معادلة منشورة، أو حد من كود/ASTM بالبند، أو قراءة مقاسة، أو «تقدير».
+   الأرقام اللي المستخدم بيدخلها من مواصفته/تصميمه بتتعلم UNVERIFIED. */
 (function () {
   'use strict';
 
@@ -13,197 +14,733 @@
   };
   var f = function (x, d) {
     if (x == null || !isFinite(x)) return '-';
-    d = (d == null ? 1 : d);
-    return x.toFixed(d);
+    return Number(x).toFixed(d == null ? 1 : d);
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  // الحدود المستخدمة في التشخيص (حدود مشرف/مواصفة، مش أرقام من الكود)
-  var LIM = { temp: 35, evap: 1.0 };
+  var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
+  try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
+  if (S.lang !== 'en') S.lang = 'ar';
+  var L = function (ar, en) { return S.lang === 'en' ? en : ar; };
+  var pill = function (t, c) { return '<span class="pill ' + c + '">' + esc(t) + '</span>'; };
 
-  function read() {
-    return {
-      ta: n($('ta').value), rh: n($('rh').value), wind: n($('wind').value), haul: n($('haul').value),
-      tAgg: n($('tAgg').value), tCem: n($('tCem').value), tWat: n($('tWat').value),
-      moist: n($('moist').value) || 0, ice: n($('ice').value) || 0, tMeas: n($('tMeas').value),
-      mCem: n($('mCem').value) || 0, mWat: n($('mWat').value) || 0,
-      mSand: n($('mSand').value) || 0, mGrav: n($('mGrav').value) || 0,
-      slumpIn: n($('slumpIn').value), slumpOut: n($('slumpOut').value)
-    };
+  /* ---------- المصادر ---------- */
+  var SRC = {
+    w22: L('المعادلة الموزونة ٠٫٢٢ للركام والأسمنت — ACI 305R ملحق أ', 'Weighted equation, 0.22 for aggregate and cement - ACI 305R Appendix A'),
+    menzel: L('معادلة منزل لمعدل التبخر — ACI 305R قسم ٤٫٢', 'Menzel evaporation equation - ACI 305R Section 4.2'),
+    hot: L('ACI 305R-20: ٣٫١ المشاكل المتوقعة، ٣٫٣ الاحتياطات، ملحق ب التبريد', 'ACI 305R-20: 3.1 potential problems, 3.3 practices, Appendix B cooling'),
+    c143: L('ASTM C143/C143M — أنواع الهبوط (حقيقي / قص / انهيار)', 'ASTM C143/C143M - slump types (true, shear, collapse)'),
+    c232: L('ASTM C232/C232M — اختبار النزف', 'ASTM C232/C232M - bleeding test'),
+    aci211: L('ACI 211.1 فصل ٦ — تعديل نسب الخلطة بعد التجربة', 'ACI 211.1 Chapter 6 - adjustment of trial proportions'),
+    ascc17: L('ASCC Position Statement #17 — الهبوط الحر للخرسانة', 'ASCC Position Statement #17 - free fall of concrete'),
+    c94slump: L('ASTM C94 §7.1.1 و§7.1.2 — تفاوتات الهبوط', 'ASTM C94 7.1.1 and 7.1.2 - slump tolerances'),
+    c94water: L('ASTM C94 §12.7 — إضافة المية في الموقع', 'ASTM C94 12.7 - water addition at the job site'),
+    aci318wcm: L('ACI 318-19 جدول 19.3.2.1 — أقصى نسبة م/أ حسب فئة التعرض (ملخص NRMCA CIP 44)', 'ACI 318-19 Table 19.3.2.1 - max w/cm by exposure class (NRMCA CIP 44 summary)'),
+    c403: L('ASTM C403/C403M — زمن الشك بمقاومة الاختراق', 'ASTM C403/C403M - time of setting by penetration resistance'),
+    c39: L('ASTM C39/C39M — مقاومة الضغط للعينات الأسطوانية', 'ASTM C39/C39M - compressive strength of cylindrical specimens'),
+    aci318acc: L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength test results'),
+    ecp: L('ECP 203 — القيمة يدخلها المستخدم وتتعلم UNVERIFIED (الكود مش محمّل)', 'ECP 203 - user-entered value, marked UNVERIFIED (code not loaded)')
+  };
+
+  /* ---------- حدود مقتبسة من مصادر ---------- */
+  // ACI 318-19 جدول 19.3.2.1 (من ملخص NRMCA CIP 44)
+  var WCM = [
+    { id: 'none', label: L('F0 · S0 · W0 · C0 · C1 · W1 — مفيش حد م/أ', 'F0 S0 W0 C0 C1 W1 - no w/cm limit'), max: null, minFc: 2500, psi: true },
+    { id: 'f1', label: L('F1 — تعرض محدود للتجمد والذوبان', 'F1 - limited freezing and thawing'), max: 0.55, minFc: 3500, psi: true },
+    { id: 's1w2', label: L('S1 · W2 — كبريتات متوسطة / ملامس للمية', 'S1 W2 - moderate sulfate / water contact'), max: 0.50, minFc: 4000, psi: true },
+    { id: 's2', label: L('S2 · S3 (اختيار ١) · F2 · F3 بدون تسليح', 'S2 S3 option 1 F2 F3 plain'), max: 0.45, minFc: 4500, psi: true },
+    { id: 'c2', label: L('C2 · F3 مسلح · S3 (اختيار ٢)', 'C2 F3 reinforced S3 option 2'), max: 0.40, minFc: 5000, psi: true }
+  ];
+
+  // ASTM C94 §7.1.2 تفاوتات الهبوط (سم)
+  function slumpTol(spec) {
+    if (spec == null) return null;
+    if (spec <= 5) return 1.5;        // ≤2 in [50 mm] → ±1/2 in [15 mm]
+    if (spec <= 10) return 2.5;       // >2–4 in [50–100 mm] → ±1 in [25 mm]
+    return 4.0;                       // >4 in [100 mm] → ±1½ in [40 mm]
   }
 
-  // معادلة حرارة الخلط الموزونة: ٠٫٢٢ للركام والأسمنت، والثلج بحرارة انصهاره
-  function mixTemp(i) {
-    var ma = i.mSand + i.mGrav, mc = i.mCem, mw = i.mWat, mice = i.ice;
-    var mwa = ma * i.moist / 100;
-    var free = Math.max(0, mw - mwa);
-    var num = 0.22 * ((i.tAgg || 0) * ma + (i.tCem || 0) * mc) + (i.tWat || 0) * free + (i.tAgg || 0) * mwa - 80 * mice;
-    var den = 0.22 * (ma + mc) + mw + mice;
-    if (!(den > 0)) return null;
-    return { t: num / den, mwa: mwa, free: free, ma: ma };
-  }
+  /* ---------- المسارات ---------- */
+  var PATHS = [];
 
-  // معادلة منزل لمعدل التبخر (ACI 305R قسم ٤٫٢): E = 5e-6 × [(Tc+18)^2.5 − r(Ta+18)^2.5] × (V+4)
-  function evap(i, tc) {
-    var r = (i.rh || 0) / 100;
-    var e = 5e-6 * (Math.pow(tc + 18, 2.5) - r * Math.pow((i.ta || 0) + 18, 2.5)) * ((i.wind || 0) + 4);
-    return { e: e, neg: e < 0 };
-  }
-
-  function diag(i, mt, ev, tc, tcSource) {
-    var items = [];
-    var tempHigh = tc != null && tc >= LIM.temp;
-    var evapHigh = ev != null && ev > LIM.evap;
-
-    if (tempHigh) {
-      items.push({
-        sev: 1,
-        title: 'حرارة الخرسانة فوق الحد المتعارف عليه (35 °م)',
-        why: 'حرارة الخرسانة المستخدمة ' + f(tc, 1) + ' °م (' + tcSource + ') ≥ ' + f(LIM.temp, 0) + ' °م.',
-        problems: [
-          'فقد هبوط أسرع، وميل لزيادة المية في الموقع',
-          'شك أسرع: صعوبة في التشغيل والتشطيب وخطر وصلات باردة',
-          'ميل أكبر للشقوق اللدنة والحرارية',
-          'مقاومة أقل لو اتزادت مية عشان تعويض الهبوط'
-        ],
-        check: 'قيس حرارة الخرسانة بالترمومتر عند الاستلام وقبل الصب — الرقم اللي يحكم في الموقع هو المقاس، مش المحسوب.',
-        fix: [
-          'تلج في الخلطة أو مية مبردة (ملحق ب في ACI 305R)',
-          'تبريد الركام ورشّه بالمياه قبل الخلط',
-          'إضافة مؤخر شك Type G (ملدن مبطئ عالي المدى، ASTM C494 Type G) بالجرعة اللي توصي بيها الشركة المصنعة — الجرعة الزايدة بتأخر الشك أكتر من اللازم',
-          'تقصير زمن النقل والصب، وتغطية البراميل',
-          'صب في وقت أبرد من اليوم لما يكون ممكن'
-        ],
-        ref: 'ACI 305R-20: ٣٫١ (المشاكل المتوقعة)، ٣٫٣ (الاحتياطات)، ملحق أ (تقدير الحرارة)، ملحق ب (التبريد)'
-      });
-    }
-
-    if (evapHigh) {
-      items.push({
-        sev: 1,
-        title: 'معدل تبخر عالي — خطر شقوق لدنة',
-        why: 'معدل التبخر المحسوب ' + f(ev, 2) + ' كجم/م²/ساعة > ' + f(LIM.evap, 1) + ' كجم/م²/ساعة.',
-        problems: [
-          'شقوق لدنة على السطح قبل الشك',
-          'سطح أضعف وأقل متانة في الطبقة العليا',
-          'فقد مية من الخلطة قبل ما الشك يبدأ'
-        ],
-        check: 'راقب السطح بعد التشطيب مباشرة. علامة الخطر شبكة شقوق سطحية غير منتظمة قبل الشك، مش شق واحد طويل.',
-        fix: [
-          'رش مية ضبابي (مش غزير) أو تغطية السطح فورًا بعد التشطيب',
-          'معالج تبخير (evaporation retarder) على السطح',
-          'صد الرياح والشمس عن السطح بأي تغطية متاحة',
-          'تقليل الزمن بين الخلط والتشطيب'
-        ],
-        ref: 'ACI 305R-20: ٤٫٢ (تقدير معدل التبخر)، ٣٫١ (الشقوق اللدنة)'
-      });
-    }
-
-    // فقد الهبوط المقاس: رقم مقاس، مش تقدير
-    if (i.slumpIn != null && i.slumpOut != null) {
-      var loss = i.slumpIn - i.slumpOut;
-      if (loss > 0) {
-        items.push({
-          sev: loss >= 5 ? 2 : 0,
-          measured: true,
-          title: 'فقد هبوط مقاس: ' + f(loss, 1) + ' سم',
-          why: 'الهبوط نزل من ' + f(i.slumpIn, 1) + ' سم عند المحطة إلى ' + f(i.slumpOut, 1) + ' سم عند الاستلام' + (i.haul != null ? ' خلال ' + f(i.haul, 0) + ' دقيقة نقل' : '') + '. ده رقم مقاس، مش محسوب.',
-          problems: ['لو الفقد اتعوّض بمية في الموقع، نسبة م/أ بتزيد والمقاومة بتقل'],
-          check: 'اتأكد إن محدش زوّد مية في الموقع بعد الاستلام. لو زادت، سجّل الكمية — دي اللي بتفسّر نقص المقاومة بعدين.',
-          fix: ['مؤخر شك Type G (ASTM C494) بالجرعة الموصى بها', 'تقصير النقل', 'تبريد الخلطة نفسها'],
-          ref: 'ACI 305R-20: ٣٫١ (زيادة معدل فقد الهبوط، وزيادة الطلب على المية)'
-        });
+  /* ===== ١) الحرارة ===== */
+  PATHS.push({
+    id: 'heat',
+    tab: L('الحرارة', 'Heat'),
+    title: L('مسار الحرارة وفقد الهبوط', 'Heat and slump-loss path'),
+    intro: L('حرارة الخلط بالمعادلة الموزونة، ومعدل التبخر بالمعادلة المنشورة، والتشخيص على حد 35 °م و1.0 كجم/م²/ساعة.', 'Mix temperature by the weighted equation, evaporation by the published equation, checked against 35 °C and 1.0 kg/m²/h.'),
+    groups: [
+      { t: L('الجو في الموقع', 'Site weather'), f: ['ta', 'rh', 'wind', 'haul'] },
+      { t: L('حرارة المكوّنات والرطوبة', 'Component temperatures and moisture'), f: ['tAgg', 'tCem', 'tWat', 'moist', 'ice', 'tMeas'] },
+      { t: L('كميات الخلطة لكل م³', 'Mix quantities per m³'), f: ['mCem', 'mWat', 'mSand', 'mGrav'] },
+      { t: L('الهبوط في الموقع', 'Slump on site'), f: ['slumpIn', 'slumpOut'] }
+    ],
+    fields: {
+      ta: { l: L('حرارة الجو °م', 'Air temp °C'), d: '38' },
+      rh: { l: L('الرطوبة النسبية ٪', 'Relative humidity %'), d: '25' },
+      wind: { l: L('سرعة الرياح كم/س', 'Wind speed km/h'), d: '20' },
+      haul: { l: L('زمن النقل (دقيقة)', 'Haul time (min)'), d: '45' },
+      tAgg: { l: L('حرارة الركام °م', 'Aggregate temp °C'), d: '42' },
+      tCem: { l: L('حرارة الأسمنت °م', 'Cement temp °C'), d: '55' },
+      tWat: { l: L('حرارة المية °م', 'Water temp °C'), d: '30' },
+      moist: { l: L('رطوبة الركام ٪', 'Aggregate moisture %'), d: '2' },
+      ice: { l: L('تلج كجم/م³', 'Ice kg/m³'), d: '0' },
+      tMeas: { l: L('حرارة الخرسانة المقاسة °م', 'Measured concrete temp °C'), d: '', hint: L('اختياري', 'optional') },
+      mCem: { l: L('أسمنت كجم', 'Cement kg'), d: '400' },
+      mWat: { l: L('مية لتر', 'Water L'), d: '175' },
+      mSand: { l: L('رمل كجم', 'Sand kg'), d: '700' },
+      mGrav: { l: L('ركام كجم', 'Gravel kg'), d: '1100' },
+      slumpIn: { l: L('الهبوط عند المحطة سم', 'Slump at plant cm'), d: '12' },
+      slumpOut: { l: L('الهبوط عند الاستلام سم', 'Slump at delivery cm'), d: '6' }
+    },
+    compute: function (v) {
+      var ma = (v.mSand || 0) + (v.mGrav || 0), mc = v.mCem || 0, mw = v.mWat || 0, mice = v.ice || 0;
+      var mwa = ma * (v.moist || 0) / 100;
+      var free = Math.max(0, mw - mwa);
+      var den = 0.22 * (ma + mc) + mw + mice;
+      var calcT = den > 0 ? (0.22 * ((v.tAgg || 0) * ma + (v.tCem || 0) * mc) + (v.tWat || 0) * free + (v.tAgg || 0) * mwa - 80 * mice) / den : null;
+      var tc = v.tMeas != null ? v.tMeas : calcT;
+      var tcSrc = v.tMeas != null ? L('مقاس', 'measured') : L('محسوب = تقدير', 'calculated = estimate');
+      var ev = null, neg = false;
+      if (tc != null && v.ta != null && v.rh != null) {
+        ev = 5e-6 * (Math.pow(tc + 18, 2.5) - (v.rh / 100) * Math.pow(v.ta + 18, 2.5)) * ((v.wind || 0) + 4);
+        neg = ev < 0; ev = Math.max(0, ev);
       }
-    }
-    return items;
+      var tempHigh = tc != null && tc >= 35, evapHigh = ev != null && ev > 1.0;
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+
+      out.verdict = tempHigh || evapHigh
+        ? { cls: tempHigh && evapHigh ? 'hot' : 'warn', title: tempHigh && evapHigh ? L('الوضع: حرارة عالية وتبخر عالي', 'Condition: high temperature and high evaporation') : (tempHigh ? L('الوضع: حرارة عالية', 'Condition: high temperature') : L('الوضع: تبخر عالي', 'Condition: high evaporation')) }
+        : { cls: 'ok', title: L('الوضع: مفيش مؤشر فوق الحدود بالأرقام المدخلة', 'Condition: no indicator above the limits with these inputs') };
+
+      out.pills.push(tc != null ? { t: L('حرارة الخرسانة ', 'Concrete temp ') + f(tc, 1) + L(' °م — ', ' °C - ') + (tempHigh ? L('فوق 35', 'above 35') : L('تحت 35', 'below 35')), c: tempHigh ? 'red' : 'green' } : { t: L('حرارة الخرسانة: كمّل كميات الخلطة', 'Concrete temp: complete the mix quantities'), c: 'grey' });
+      out.pills.push(ev != null ? { t: L('التبخر ', 'Evaporation ') + f(ev, 2) + L(' كجم/م²/س — ', ' kg/m²/h - ') + (evapHigh ? L('فوق 1.0', 'above 1.0') : L('تحت 1.0', 'below 1.0')), c: evapHigh ? 'red' : 'green' } : { t: L('التبخر: محتاج حرارة ورطوبة ورياح', 'Evaporation: needs temperature, humidity and wind'), c: 'grey' });
+      out.pills.push({ t: tcSrc, c: v.tMeas != null ? 'green' : 'amber' });
+
+      out.kpis.push({ big: tc == null ? '-' : f(tc, 1) + L(' °م', ' °C'), label: v.tMeas != null ? L('حرارة الخرسانة المقاسة', 'Measured concrete temp') : L('حرارة الخرسانة — محسوبة (تقدير)', 'Concrete temp - calculated (estimate)'), tone: v.tMeas != null ? 'accent' : 'grey' });
+      out.kpis.push({ big: ev == null ? '-' : f(ev, 2), label: L('معدل التبخر كجم/م²/ساعة', 'Evaporation kg/m²/h'), tone: evapHigh ? 'accent' : 'grey' });
+      var loss = (v.slumpIn != null && v.slumpOut != null) ? Math.max(0, v.slumpIn - v.slumpOut) : null;
+      out.kpis.push({ big: loss == null ? '-' : f(loss, 1) + L(' سم', ' cm'), label: L('فقد الهبوط المقاس', 'Measured slump loss'), tone: loss == null ? 'grey' : 'accent' });
+
+      if (tempHigh) out.diags.push({
+        sev: 1,
+        title: L('حرارة الخرسانة فوق حد 35 °م', 'Concrete temperature above the 35 °C limit'),
+        why: L('حرارة الخرسانة المستخدمة ', 'Concrete temperature used ') + f(tc, 1) + L(' °م (', ' °C (') + tcSrc + L(') ≥ 35 °م.', ') ≥ 35 °C.'),
+        problems: [
+          L('فقد هبوط أسرع وميل لزيادة المية في الموقع', 'Faster slump loss and a tendency to add water on site'),
+          L('شك أسرع: صعوبة في التشغيل والتشطيب وخطر وصلات باردة', 'Faster set: harder placing and finishing, risk of cold joints'),
+          L('ميل أكبر للشقوق اللدنة والحرارية', 'Greater tendency for plastic and thermal cracking'),
+          L('مقاومة أقل لو اتزادت مية لتعويض الهبوط', 'Lower strength if water is added to restore slump')
+        ],
+        check: L('قيس حرارة الخرسانة بالترمومتر عند الاستلام وقبل الصب — الرقم اللي يحكم هو المقاس مش المحسوب.', 'Measure concrete temperature with a thermometer at delivery and before placing - the measured value governs, not the calculated one.'),
+        fix: [
+          L('تلج أو مية مبردة (ACI 305R ملحق ب)', 'Ice or chilled water (ACI 305R Appendix B)'),
+          L('تبريد الركام ورشّه قبل الخلط', 'Cool and wet the aggregate before mixing'),
+          L('مؤخر شك Type G (ASTM C494 Type G) بالجرعة اللي توصي بيها الشركة المصنعة', 'Type G retarding admixture (ASTM C494 Type G) at the manufacturer dose'),
+          L('تقصير النقل وتغطية البراميل', 'Shorten the haul and cover the drums'),
+          L('الصب في وقت أبرد من اليوم', 'Place during the cooler part of the day')
+        ],
+        ref: SRC.hot
+      });
+      if (evapHigh) out.diags.push({
+        sev: 1,
+        title: L('معدل تبخر عالي — خطر شقوق لدنة', 'High evaporation - plastic shrinkage risk'),
+        why: L('معدل التبخر المحسوب ', 'Calculated evaporation ') + f(ev, 2) + L(' كجم/م²/ساعة > 1.0', ' kg/m²/h > 1.0'),
+        problems: [L('شقوق لدنة قبل الشك', 'Plastic shrinkage cracks before setting'), L('سطح أضعف في الطبقة العليا', 'Weaker top layer')],
+        check: L('راقب السطح بعد التشطيب مباشرة؛ علامة الخطر شبكة شقوق سطحية غير منتظمة.', 'Watch the surface right after finishing; an irregular surface crack network is the warning sign.'),
+        fix: [L('رش مية ضبابي أو تغطية السطح فورًا', 'Fog spray or cover the surface immediately'), L('معالج تبخير على السطح', 'Evaporation retarder on the surface'), L('صد الشمس والرياح', 'Shade and windbreak'), L('تقليل الزمن بين الخلط والتشطيب', 'Cut the time between mixing and finishing')],
+        ref: SRC.menzel
+      });
+      if (loss != null && loss > 0) out.diags.push({
+        sev: 0, measured: true,
+        title: L('فقد هبوط مقاس: ', 'Measured slump loss: ') + f(loss, 1) + L(' سم', ' cm'),
+        why: L('الهبوط نزل من ', 'Slump fell from ') + f(v.slumpIn, 1) + L(' سم عند المحطة إلى ', ' cm at plant to ') + f(v.slumpOut, 1) + L(' سم عند الاستلام', ' cm at delivery'),
+        problems: [L('لو اتعوّض بمية في الموقع، نسبة م/أ بتزيد والمقاومة بتقل', 'If made up with water on site, w/cm rises and strength drops')],
+        check: L('اتأكد إن محدش زوّد مية بعد الاستلام، ولو زادت سجّل الكمية.', 'Confirm no water was added after delivery; record any amount added.'),
+        fix: [L('مؤخر شك Type G (ASTM C494)', 'Type G retarder (ASTM C494)'), L('تقصير النقل', 'Shorten the haul'), L('تبريد الخلطة', 'Cool the mix')],
+        ref: SRC.c94water
+      });
+
+      if (den > 0) {
+        out.rows.push({ n: L('حرارة الخلط المحسوبة', 'Calculated mix temperature'), v: f(calcT, 1) + L(' °م', ' °C'), s: SRC.w22, tag: 'est' });
+        out.rows.push({ n: L('مياه الركام', 'Aggregate water'), v: f(mwa, 1) + L(' كجم', ' kg'), s: SRC.w22, tag: 'est' });
+        out.rows.push({ n: L('مياه مضافة', 'Water added'), v: f(free, 1) + L(' لتر', ' L'), s: SRC.w22, tag: 'est' });
+      }
+      out.rows.push({ n: L('حرارة الخرسانة المستخدمة', 'Concrete temperature used'), v: tc == null ? '-' : f(tc, 1) + L(' °م', ' °C'), s: v.tMeas != null ? L('قراءة ترمومتر', 'thermometer reading') : SRC.w22, tag: v.tMeas != null ? 'meas' : 'est' });
+      out.rows.push({ n: L('معدل التبخر', 'Evaporation rate'), v: ev == null ? '-' : f(ev, 2) + L(' كجم/م²/ساعة', ' kg/m²/h'), s: SRC.menzel, tag: 'calc' });
+      if (neg) out.notes.push({ ar: 1, t: L('التبخر المحسوب سالب (جو رطب وحرارة سطح قريبة من حرارة الجو) — بيتحسب صفر.', 'Calculated evaporation is negative (humid air, surface near air temperature) - taken as zero.') });
+      out.rows.push({ n: L('فقد الهبوط', 'Slump loss'), v: loss == null ? '-' : f(loss, 1) + L(' سم', ' cm'), s: loss == null ? L('محتاج قراءتين', 'needs two readings') : L('قراءتين هبوط في الموقع', 'two slump readings on site'), tag: loss == null ? 'none' : 'meas' });
+      return out;
+    },
+    refs: [SRC.w22, SRC.menzel, SRC.hot, SRC.c94water]
+  });
+
+  /* ===== ٢) الانفصال الحبيبي ===== */
+  PATHS.push({
+    id: 'segregation',
+    tab: L('الانفصال', 'Segregation'),
+    title: L('مسار الانفصال الحبيبي', 'Segregation path'),
+    intro: L('سلسلة: نسبة الرمل والركام ← تماسك العجينة ← طريقة الصب. المؤشرات المقاسة: نوع الهبوط (ASTM C143) والنزف (ASTM C232)، والباقي ملاحظة بصرية.', 'Chain: sand-to-coarse balance, paste cohesion, placement. Measured indicators: slump type (ASTM C143) and bleeding (ASTM C232); the rest is visual observation.'),
+    groups: [
+      { t: L('الهبوط ونوعه (مقاس)', 'Slump and its type (measured)'), f: ['sSlump', 'sType'] },
+      { t: L('نسب الخلطة لكل م³', 'Mix proportions per m³'), f: ['sCem', 'sSand', 'sGrav', 'sWat', 'sAdm'] },
+      { t: L('نسبة الرمل في تصميمك', 'Sand ratio in your design'), f: ['sSandDesign'] },
+      { t: L('الملاحظة في الموقع', 'Site observation'), f: ['sBleed', 'sDrop', 'sHaul'] }
+    ],
+    fields: {
+      sSlump: { l: L('الهبوط المقاس سم', 'Measured slump cm'), d: '14' },
+      sType: { l: L('نوع الهبوط', 'Slump type'), type: 'sel', d: 'shear', opts: [{ v: 'true', l: L('حقيقي — ينزل متساوي', 'True - settles evenly') }, { v: 'shear', l: L('قص — ينزل من ناحية', 'Shear - one side slides') }, { v: 'collapse', l: L('انهيار كامل', 'Collapse') }] },
+      sCem: { l: L('أسمنت كجم', 'Cement kg'), d: '400' },
+      sSand: { l: L('رمل كجم', 'Sand kg'), d: '660' },
+      sGrav: { l: L('ركام كجم', 'Gravel kg'), d: '1140' },
+      sWat: { l: L('مية لتر', 'Water L'), d: '175' },
+      sAdm: { l: L('إضافات لتر', 'Admixture L'), d: '9.5' },
+      sSandDesign: { l: L('نسبة الرمل للركام الكلي ٪', 'Sand / total aggregate %'), d: '40', hint: L('من تصميمك — UNVERIFIED', 'from your design - UNVERIFIED') },
+      sBleed: { l: L('مية نازفة على السطح', 'Bleed water on surface'), type: 'sel', d: 'layer', opts: [{ v: 'none', l: L('مفيش', 'None') }, { v: 'film', l: L('طبقة رقيقة', 'Thin film') }, { v: 'layer', l: L('طبقة واضحة', 'Visible layer') }] },
+      sDrop: { l: L('ارتفاع الصب الحر (متر)', 'Free-fall height (m)'), d: '1.5' },
+      sHaul: { l: L('زمن النقل (دقيقة)', 'Haul time (min)'), d: '45' }
+    },
+    compute: function (v) {
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+      var agg = (v.sSand || 0) + (v.sGrav || 0);
+      var ratio = agg > 0 ? (v.sSand / agg) * 100 : null;
+      var wc = (v.sCem > 0) ? (v.sWat / v.sCem) : null;
+      var shear = v.sType === 'shear' || v.sType === 'collapse';
+      var bleedLayer = v.sBleed === 'layer';
+      var ratioGap = (ratio != null && v.sSandDesign != null) ? ratio - v.sSandDesign : null;
+
+      out.verdict = (shear || bleedLayer || (ratioGap != null && ratioGap < -1))
+        ? { cls: (v.sType === 'collapse' || bleedLayer) ? 'hot' : 'warn', title: L('الوضع: مؤشرات انفصال أو نزف', 'Condition: segregation or bleeding indicators') }
+        : { cls: 'ok', title: L('الوضع: مفيش مؤشر انفصال واضح بالأرقام دي', 'Condition: no clear segregation indicator with these values') };
+
+      out.pills.push({ t: L('نوع الهبوط: ', 'Slump type: ') + (v.sType === 'true' ? L('حقيقي', 'true') : v.sType === 'shear' ? L('قص', 'shear') : L('انهيار', 'collapse')), c: shear ? 'red' : 'green' });
+      out.pills.push(ratio == null ? { t: L('نسبة الرمل: كمّل الكميات', 'Sand ratio: complete the quantities'), c: 'grey' }
+        : { t: L('نسبة الرمل ', 'Sand ratio ') + f(ratio, 1) + L('٪', '%') + (ratioGap != null ? L(' (فرق عن تصميمك ', ' (vs your design ') + (ratioGap >= 0 ? '+' : '') + f(ratioGap, 1) + ')' : ''), c: (ratioGap != null && ratioGap < -1) ? 'amber' : 'green' });
+      out.pills.push({ t: L('النزف: ', 'Bleeding: ') + (v.sBleed === 'none' ? L('مفيش', 'none') : v.sBleed === 'film' ? L('طبقة رقيقة', 'thin film') : L('طبقة واضحة', 'visible layer')), c: bleedLayer ? 'red' : (v.sBleed === 'film' ? 'amber' : 'green') });
+
+      out.kpis.push({ big: ratio == null ? '-' : f(ratio, 1) + L('٪', '%'), label: L('نسبة الرمل للركام', 'Sand / aggregate'), tone: 'accent' });
+      out.kpis.push({ big: wc == null ? '-' : f(wc, 2), label: L('نسبة م/أ', 'w/c'), tone: 'accent' });
+      out.kpis.push({ big: ratioGap == null ? '-' : (ratioGap >= 0 ? '+' : '') + f(ratioGap, 1), label: L('فرق نسبة الرمل عن تصميمك', 'Sand ratio vs design'), tone: 'grey' });
+
+      if (v.sType === 'collapse' || v.sType === 'shear') out.diags.push({
+        sev: v.sType === 'collapse' ? 1 : 2,
+        title: L('هبوط ', 'Slump ') + (v.sType === 'collapse' ? L('انهيار كامل — الخلطة مش متماسكة', 'collapse - mix lacks cohesion') : L('قص — ميل للانفصال', 'shear - segregation tendency')),
+        why: L('ASTM C143 بيعرّف أنواع الهبوط: الحقيقي ينزل متساوي، والقص بينزلق من ناحية، والانهيار بيسقط كله. القص والانهيار مؤشرات على ضعف التماسك.', 'ASTM C143 defines true slump (settles evenly), shear (one side slides) and collapse (falls away). Shear and collapse indicate poor cohesion.'),
+        problems: [L('ركام بينفصل عن المونة في الخلاطة أو المضخة', 'Aggregate separating from mortar in the truck or pump'), L('جيوب ركام (rock pockets) في الأركان', 'Rock pockets at corners'), L('سطح غير متساوي ومقاومة متغيرة', 'Uneven surface and variable strength')],
+        check: L('اعمل اختبار هبوط تاني على نص الحمولة (C143)، وقارن أول وتاني عينة. وشوف الحمولة وهي بتفرغ: في ركام بيتجمع لوحده؟', 'Run a second slump test at mid-load (C143) and compare; watch discharge for aggregate collecting on its own.'),
+        fix: [L('زوّد نسبة الرمل أو قلل الركام الخشن شوية في تصميم الخلطة (ACI 211.1 فصل ٦)', 'Raise the sand content or reduce coarse aggregate in the mix design (ACI 211.1 Chapter 6)'), L('راجع جرعة الملدن ومحتوى العجينة', 'Review the water reducer dose and paste content'), L('فرّغ على مراحل وبعمود/مضخة مش من ارتفاع', 'Discharge in stages, with a chute or pump, not from a height')],
+        ref: SRC.c143 + ' · ' + SRC.aci211
+      });
+
+      if (bleedLayer) out.diags.push({
+        sev: 2,
+        title: L('نزف واضح على السطح', 'Visible bleeding'),
+        why: L('طبقة مية واضحة على السطح بعد الصب مؤشر على نزف زيادة — مية حرة أكتر من اللي العجينة تشيلها.', 'A visible water layer after placing indicates excess bleeding: more free water than the paste can hold.'),
+        problems: [L('نسبة م/أ فعلية أعلى في الطبقة العليا', 'Higher effective w/c in the top layer'), L('سطح ضعيف وغبار', 'Weak, dusty surface'), L('تأخر التشطيب', 'Delayed finishing')],
+        check: L('قيس معدل النزف بـ ASTM C232 لو محتاج رقم، أو قيس عمق المية على السطح بعد ٣٠ دقيقة.', 'Measure bleeding rate by ASTM C232 if you need a number, or measure the water depth after 30 minutes.'),
+        fix: [L('قلل مية الخلط أو زوّد محتوى الأسمنت/العجينة', 'Reduce mixing water or raise the paste content'), L('راجع نسبة الرمل وإضافة الهواء المحبوس', 'Review sand ratio and air entrainment'), L('أجّل التشطيب لحد ما النزف يخلص', 'Delay finishing until bleeding stops')],
+        ref: SRC.c232
+      });
+
+      if (ratioGap != null && ratioGap < -1) out.diags.push({
+        sev: 2,
+        title: L('نسبة الرمل أقل من تصميمك بـ ', 'Sand ratio below your design by ') + f(Math.abs(ratioGap), 1) + L(' نقطة', ' points'),
+        why: L('النسبة اللي طالعة من الكميات ', 'Ratio from the entered quantities ') + f(ratio, 1) + L('٪ مقابل تصميمك ', '% vs your design ') + f(v.sSandDesign, 1) + L('٪.', '%.'),
+        problems: [L('خلطة خشنة — ميل للانفصال والنزف', 'Harsh mix - segregation and bleeding tendency')],
+        check: L('راجع وزن الرمل في تذكرة الخلط، وقارنه بالتصميم. لو الرمل ناقص فعلًا ده سبب كافي.', 'Check the sand weight on the batch ticket against the design.'),
+        fix: [L('صحّح وزن الرمل للتصميم', 'Correct the sand weight to the design'), L('لو التصميم نفسه رمل قليل، عدّله (ACI 211.1 فصل ٦)', 'If the design itself is sand-poor, adjust it (ACI 211.1 Chapter 6)')],
+        ref: SRC.aci211
+      });
+
+      if (v.sDrop != null) out.notes.push({ t: L('ارتفاع الصب الحر المسجل ', 'Free-fall height entered: ') + f(v.sDrop, 1) + L(' م. ASCC PS#17 مش بيحدد حد ارتفاع ثابت؛ بيقول الهبوط الحر مقبول لو الخلطة متماسكة، والخطر بيزيد مع خلطة غير متماسكة أو صب في شبكة تسليح كثيفة.', ' m. ASCC PS#17 sets no fixed height limit: free fall is acceptable with a cohesive mix; risk rises with a poorly cohesive mix or congested reinforcement.') });
+
+      out.rows.push({ n: L('نسبة الرمل للركام الكلي', 'Sand / total aggregate'), v: ratio == null ? '-' : f(ratio, 1) + L('٪', '%'), s: L('محسوبة من الكميات', 'calculated from quantities'), tag: 'calc' });
+      out.rows.push({ n: L('نسبة الرمل في تصميمك', 'Sand ratio in your design'), v: v.sSandDesign == null ? '-' : f(v.sSandDesign, 1) + L('٪', '%'), s: L('مدخلة من تصميمك — UNVERIFIED', 'entered from your design - UNVERIFIED'), tag: 'unv' });
+      out.rows.push({ n: L('نسبة م/أ', 'w/c'), v: wc == null ? '-' : f(wc, 2), s: L('محسوبة', 'calculated'), tag: 'calc' });
+      out.rows.push({ n: L('الهبوط ونوعه', 'Slump and type'), v: (v.sSlump == null ? '-' : f(v.sSlump, 1) + L(' سم', ' cm')) + ' · ' + (v.sType === 'true' ? L('حقيقي', 'true') : v.sType === 'shear' ? L('قص', 'shear') : L('انهيار', 'collapse')), s: SRC.c143, tag: 'meas' });
+      out.rows.push({ n: L('النزف', 'Bleeding'), v: v.sBleed === 'none' ? L('مفيش', 'none') : v.sBleed === 'film' ? L('طبقة رقيقة', 'thin film') : L('طبقة واضحة', 'visible layer'), s: L('ملاحظة بصرية — الرقم من ASTM C232', 'visual observation - quantify with ASTM C232'), tag: 'obs' });
+      return out;
+    },
+    refs: [SRC.c143, SRC.c232, SRC.aci211, SRC.ascc17]
+  });
+
+  /* ===== ٣) زيادة المياه أو الإضافات ===== */
+  PATHS.push({
+    id: 'water',
+    tab: L('المياه والإضافات', 'Water & admixtures'),
+    title: L('مسار زيادة المياه أو الإضافات', 'Excess water or admixture path'),
+    intro: L('المقارنة بحدود منشورة: نسبة م/أ من ACI 318 جدول 19.3.2.1، وتفاوتات الهبوط وإضافة المية من ASTM C94.', 'Compared against published limits: w/cm from ACI 318 Table 19.3.2.1, slump tolerance and water addition from ASTM C94.'),
+    groups: [
+      { t: L('فئة التعرض في مشروعك', 'Exposure class of your project'), f: ['wClass'] },
+      { t: L('الكميات', 'Quantities'), f: ['wCem', 'wWat', 'wAdd'] },
+      { t: L('الهبوط', 'Slump'), f: ['wSlumpSpec', 'wSlumpDel'] },
+      { t: L('الإضافة', 'Admixture'), f: ['wDose', 'wDoseMax'] },
+      { t: L('الزمن في الموقع', 'Time on site'), f: ['wTime', 'wAddTimes'] }
+    ],
+    fields: {
+      wClass: { l: L('فئة التعرض', 'Exposure class'), type: 'sel', d: 's1w2', opts: WCM.map(function (c) { return { v: c.id, l: c.label }; }) },
+      wCem: { l: L('أسمنت كجم/م³', 'Cement kg/m³'), d: '400' },
+      wWat: { l: L('مية التصميم لتر', 'Design water L'), d: '185' },
+      wAdd: { l: L('مية مضافة في الموقع لتر', 'Water added on site L'), d: '20' },
+      wSlumpSpec: { l: L('الهبوط المطلوب سم', 'Specified slump cm'), d: '12' },
+      wSlumpDel: { l: L('الهبوط عند الاستلام سم', 'Slump at delivery cm'), d: '16' },
+      wDose: { l: L('جرعة الإضافة لتر/م³', 'Admixture dose L/m³'), d: '9.5' },
+      wDoseMax: { l: L('أقصى جرعة من الشركة المصنعة لتر/م³', 'Manufacturer max dose L/m³'), d: '10', hint: L('من نشرة المنتج — UNVERIFIED', 'from the product data sheet - UNVERIFIED') },
+      wTime: { l: L('الزمن من الخلط (دقيقة)', 'Time since batching (min)'), d: '75' },
+      wAddTimes: { l: L('عدد مرات إضافة المية', 'Number of water additions'), type: 'sel', d: '1', opts: [{ v: '0', l: L('مفيش', 'none') }, { v: '1', l: L('مرة واحدة', 'once') }, { v: '2', l: L('أكتر من مرة', 'more than once') }] }
+    },
+    compute: function (v) {
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+      var cls = WCM.filter(function (c) { return c.id === v.wClass; })[0] || WCM[0];
+      var wcD = (v.wCem > 0) ? v.wWat / v.wCem : null;
+      var wcS = (v.wCem > 0) ? (v.wWat + (v.wAdd || 0)) / v.wCem : null;
+      var tol = slumpTol(v.wSlumpSpec);
+      var slumpDiff = (v.wSlumpDel != null && v.wSlumpSpec != null) ? v.wSlumpDel - v.wSlumpSpec : null;
+      var slumpOut = (tol != null && slumpDiff != null) ? Math.abs(slumpDiff) > tol : null;
+      var wcmOut = (cls.max != null && wcS != null) ? wcS > cls.max : null;
+      var doseOver = (v.wDoseMax != null && v.wDose != null) ? v.wDose > v.wDoseMax : null;
+      var addLate = (v.wAdd || 0) > 0 && v.wTime != null && v.wTime > 15;
+      var addMulti = v.wAddTimes === '2';
+      var lateBatch = v.wTime != null && v.wTime > 90;
+
+      var bad = wcmOut || slumpOut || doseOver || addLate || addMulti || lateBatch;
+      out.verdict = bad ? { cls: (wcmOut || addMulti) ? 'hot' : 'warn', title: L('الوضع: في بند واحد أو أكتر خارج الحد المنشور', 'Condition: one or more items outside a published limit') }
+        : { cls: 'ok', title: L('الوضع: كل البنود داخل الحدود المنشورة', 'Condition: all items within the published limits') };
+
+      out.pills.push(wcS == null ? { t: L('م/أ: كمّل الكميات', 'w/cm: complete the quantities'), c: 'grey' }
+        : { t: L('م/أ بعد الإضافة ', 'w/cm after addition ') + f(wcS, 2) + (cls.max != null ? L(' — الحد ', ' - limit ') + f(cls.max, 2) : L(' — مفيش حد للفئة دي', ' - no limit for this class')), c: cls.max == null ? 'grey' : (wcmOut ? 'red' : 'green') });
+      out.pills.push(tol == null ? { t: L('الهبوط: محتاج القيمة المطلوبة', 'Slump: needs the specified value'), c: 'grey' }
+        : { t: L('فرق الهبوط ', 'Slump difference ') + (slumpDiff >= 0 ? '+' : '') + f(slumpDiff, 1) + L(' سم — التفاوت ±', ' cm - tolerance ±') + f(tol, 1), c: slumpOut ? 'red' : 'green' });
+      out.pills.push(doseOver == null ? { t: L('الجرعة: محتاج جرعة الشركة', 'Dose: needs the manufacturer dose'), c: 'grey' }
+        : { t: L('الجرعة ', 'Dose ') + f(v.wDose, 1) + L(' / أقصى ', ' / max ') + f(v.wDoseMax, 1), c: doseOver ? 'red' : 'green' });
+
+      out.kpis.push({ big: wcS == null ? '-' : f(wcS, 2), label: L('نسبة م/أ بعد الإضافة', 'w/cm after addition'), tone: wcmOut ? 'accent' : 'grey' });
+      out.kpis.push({ big: cls.max == null ? L('مفيش حد', 'no limit') : f(cls.max, 2), label: L('حد ACI 318 للفئة', 'ACI 318 limit for the class'), tone: 'grey' });
+      out.kpis.push({ big: slumpDiff == null ? '-' : (slumpDiff >= 0 ? '+' : '') + f(slumpDiff, 1) + L(' سم', ' cm'), label: L('فرق الهبوط عن المطلوب', 'Slump vs specified'), tone: slumpOut ? 'accent' : 'grey' });
+
+      if (wcmOut) out.diags.push({
+        sev: 1,
+        title: L('نسبة م/أ فوق حد ACI 318 لفئة التعرض', 'w/cm above the ACI 318 limit for the exposure class'),
+        why: L('م/أ بعد إضافة المية ', 'w/cm after the site addition ') + f(wcS, 2) + L(' والحد للفئة ', ' and the limit for ') + cls.label + ' = ' + f(cls.max, 2) + '.',
+        problems: [L('متانة أقل (اختراق مية وأيونات أعلى)', 'Lower durability (higher water and ion penetration)'), L('مقاومة أقل وانكماش أكبر', 'Lower strength and more shrinkage')],
+        check: L('راجع تذكرة الخلط: مية التصميم + أي مية مضافة. م/أ الفعلية هي (مية التصميم + المضافة) ÷ الأسمنت.', 'Check the batch ticket: design water plus any added water. Actual w/cm = (design water + added) / cement.'),
+        fix: [L('امنع أي إضافة مية إضافية وعدّل بالملدن', 'Stop further water additions; adjust with the water reducer'), L('لو الخلطة اتخلطت بزيادة، اعتبرها في التقييم', 'If the batch is already over-watered, account for it in the assessment'), L('راجع تصميم الخلطة مع فئة التعرض', 'Review the mix design against the exposure class')],
+        ref: SRC.aci318wcm
+      });
+
+      if (addLate || addMulti) out.diags.push({
+        sev: 1,
+        title: L('إضافة المية في الموقع خارج شرط ASTM C94', 'Site water addition outside the ASTM C94 condition'),
+        why: L('C94 §12.7 بيسمح بإضافة مية مرة واحدة في الموقع، وكل الإضافات تخلص خلال 15 دقيقة من أول إضافة، ومن غير تجاوز محتوى المية الأقصى للخلطة.', 'C94 12.7 allows one water addition at the site, all additions completed within 15 minutes of the first, without exceeding the mix maximum water content.') + ' ' + L('الزمن المسجل ', 'Recorded time ') + f(v.wTime, 0) + L(' دقيقة، وعدد المرات: ', ' min, additions: ') + (addMulti ? L('أكتر من مرة', 'more than once') : L('مرة', 'once')) + '.',
+        problems: [L('م/أ غير معروفة بدقة', 'w/cm no longer known precisely'), L('خلطة غير متجانسة لو المية اتضافت متأخر', 'Non-uniform mix if water is added late')],
+        check: L('اطلب من المحطة سجل الإضافات، وسجّل الكمية والوقت.', 'Get the plant addition log; record amount and time.'),
+        fix: [L('وقف الإضافة المتأخرة', 'Stop late additions'), L('لو الهبوط ناقص، الحل ملدن مش مية', 'If slump is short, use water reducer, not water')],
+        ref: SRC.c94water
+      });
+
+      if (slumpOut) out.diags.push({
+        sev: 2,
+        title: L('الهبوط خارج تفاوت ASTM C94', 'Slump outside the ASTM C94 tolerance'),
+        why: L('المطلوب ', 'Specified ') + f(v.wSlumpSpec, 1) + L(' سم والمسموح ±', ' cm, tolerance ±') + f(tol, 1) + L(' سم، والمقاس ', ' cm, measured ') + f(v.wSlumpDel, 1) + ' سم.',
+        problems: [L('هبوط أعلى من المطلوب غالبًا معناه مية زيادة', 'Higher slump than specified usually means extra water')],
+        check: L('لو الهبوط أعلى، اسأل عن سبب الإضافة، وقيس م/أ الفعلية.', 'If slump is high, ask why water was added and compute actual w/cm.'),
+        fix: [L('ضبط بالملدن بدل المية', 'Control with water reducer instead of water'), L('التفاوت المسموح في C94 §7.1.2', 'Tolerance per C94 7.1.2')],
+        ref: SRC.c94slump
+      });
+
+      if (doseOver) out.diags.push({
+        sev: 2,
+        title: L('جرعة الإضافة فوق أقصى جرعة للشركة المصنعة', 'Admixture dose above the manufacturer maximum'),
+        why: L('الجرعة ', 'Dose ') + f(v.wDose, 1) + L(' لتر/م³ والحد اللي دخلته ', ' L/m³ vs the entered maximum ') + f(v.wDoseMax, 1) + L(' — الرقم من نشرة المنتج (UNVERIFIED).', ' - from the product data sheet (UNVERIFIED).'),
+        problems: [L('تأخر شك أو هواء محبوس زيادة حسب نوع الإضافة', 'Delayed set or excess air depending on the admixture'), L('فصل أو نزف في بعض الأنواع', 'Separation or bleeding with some types')],
+        check: L('راجع نشرة المنتج والجرعة الفعلية، وقيس زمن الشك بـ ASTM C403 لو الشك اتأخر.', 'Check the product data sheet and the actual dose; measure setting time by ASTM C403 if set is delayed.'),
+        fix: [L('ارجع للجرعة الموصى بها', 'Return to the recommended dose'), L('لو الجرعة زادت بالغلط، راجع زمن الشك قبل الصب', 'If overdosed, check setting time before placing')],
+        ref: SRC.c403
+      });
+
+      if (lateBatch) out.notes.push({ t: L('الزمن من الخلط ', 'Time since batching ') + f(v.wTime, 0) + L(' دقيقة — C94 §12.7 بيحدد الصب خلال ١٫٥ ساعة أو ٣٠٠ لفة، والجو الحار ممكن يقلل المدة دي.', ' min - C94 12.7 sets discharge within 1.5 h or 300 revolutions; hot weather may require less.') });
+
+      out.rows.push({ n: L('م/أ التصميم', 'Design w/cm'), v: wcD == null ? '-' : f(wcD, 2), s: L('محسوبة من الكميات', 'calculated from quantities'), tag: 'calc' });
+      out.rows.push({ n: L('م/أ بعد إضافة الموقع', 'w/cm after site addition'), v: wcS == null ? '-' : f(wcS, 2), s: L('(مية التصميم + المضافة) ÷ الأسمنت', '(design water + added) / cement'), tag: 'calc' });
+      out.rows.push({ n: L('حد ACI 318 للفئة', 'ACI 318 limit for the class'), v: cls.max == null ? L('مفيش', 'none') : f(cls.max, 2), s: SRC.aci318wcm, tag: 'code' });
+      out.rows.push({ n: L('تفاوت الهبوط المسموح', 'Allowed slump tolerance'), v: tol == null ? '-' : '±' + f(tol, 1) + L(' سم', ' cm'), s: SRC.c94slump, tag: 'code' });
+      out.rows.push({ n: L('أقصى جرعة (من نشرة المنتج)', 'Max dose (product data sheet)'), v: v.wDoseMax == null ? '-' : f(v.wDoseMax, 1) + L(' لتر/م³', ' L/m³'), s: L('مدخلة — UNVERIFIED', 'entered - UNVERIFIED'), tag: 'unv' });
+      out.rows.push({ n: L('الزمن من الخلط', 'Time since batching'), v: v.wTime == null ? '-' : f(v.wTime, 0) + L(' دقيقة', ' min'), s: SRC.c94water, tag: 'meas' });
+      return out;
+    },
+    refs: [SRC.aci318wcm, SRC.c94slump, SRC.c94water, SRC.c403]
+  });
+
+
+  /* ===== ٤) الشك ===== */
+  PATHS.push({
+    id: 'setting',
+    tab: L('الشك', 'Setting'),
+    title: L('مسار الشك والتأخير', 'Setting and retardation path'),
+    intro: L('الزمن والجو والإضافة. القياس الحقيقي محتاج ASTM C403 أو فيكات — مش موجودين في المعمل، فكل زمن هنا «تقدير» وكل ملاحظة «ملاحظة».', 'Time, weather and admixture. Real measurement needs ASTM C403 or a Vicat apparatus - neither is in the lab, so every time here is an estimate and every observation is an observation.'),
+    groups: [
+      { t: L('الجو وحرارة الخرسانة (مقاس)', 'Weather and concrete temperature (measured)'), f: ['t2Air', 't2Conc', 't2Section'] },
+      { t: L('الخلطة', 'Mix'), f: ['t2Cem', 't2Adm'] },
+      { t: L('الملاحظة', 'Observation'), f: ['t2Hours', 't2Obs'] }
+    ],
+    fields: {
+      t2Air: { l: L('حرارة الجو °م', 'Air temp °C'), d: '8' },
+      t2Conc: { l: L('حرارة الخرسانة عند الصب °م', 'Concrete temp at placing °C'), d: '12' },
+      t2Section: { l: L('أصغر بُعد للقطاع', 'Smallest section dimension'), type: 'sel', d: 's300', opts: [{ v: 's300', l: L('أقل من 300 مم', 'under 300 mm') }, { v: 's900', l: L('300 – 900 مم', '300-900 mm') }, { v: 's1800', l: L('900 – 1800 مم', '900-1800 mm') }, { v: 'big', l: L('أكبر من 1800 مم', 'over 1800 mm') }] },
+      t2Cem: { l: L('أسمنت كجم/م³', 'Cement kg/m³'), d: '400' },
+      t2Adm: { l: L('إضافة مؤخرة (Type G) لتر/م³', 'Retarder (Type G) L/m³'), d: '9.5', hint: L('صفر لو مفيش', 'zero if none') },
+      t2Hours: { l: L('الزمن من الصب (ساعة)', 'Time since placing (h)'), d: '6' },
+      t2Obs: { l: L('الملاحظة', 'Observation'), type: 'sel', d: 'slow', opts: [{ v: 'normal', l: L('شك عادي', 'normal set') }, { v: 'slow', l: L('شك متأخر', 'slow set') }, { v: 'very', l: L('لسه طري جدًا', 'still very soft') }, { v: 'fast', l: L('شك سريع', 'rapid set') }] }
+    },
+    compute: function (v) {
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+      var minT = { s300: 13, s900: 10, s1800: 7, big: 5 }[v.t2Section];
+      var cold = v.t2Air != null && v.t2Air < 4;
+      var lowT = v.t2Conc != null && v.t2Conc < minT;
+      var hot = v.t2Conc != null && v.t2Conc >= 35;
+      var slow = v.t2Obs === 'slow' || v.t2Obs === 'very';
+      var fast = v.t2Obs === 'fast';
+      var retarder = (v.t2Adm || 0) > 0;
+      var bad = cold || lowT || slow || fast;
+
+      out.verdict = bad ? { cls: (slow && cold) || (slow && retarder) ? 'hot' : 'warn', title: L('الوضع: في سبب محتمل لتأخر أو تسريع الشك', 'Condition: a likely cause of slow or rapid setting') }
+        : { cls: 'ok', title: L('الوضع: مفيش سبب واضح لتأخر الشك بالأرقام دي', 'Condition: no clear cause of setting trouble with these values') };
+
+      out.pills.push({ t: L('حرارة الجو ', 'Air temp ') + f(v.t2Air, 1) + L(' °م — ', ' °C - ') + (cold ? L('طقس بارد (أقل من 4 °م)', 'cold weather (below 4 °C)') : L('مش طقس بارد', 'not cold weather')), c: cold ? 'red' : 'green' });
+      out.pills.push({ t: L('حرارة الخرسانة ', 'Concrete temp ') + f(v.t2Conc, 1) + L(' °م — الحد الأدنى للقطاع ده ', ' °C - minimum for this section ') + f(minT, 0) + L(' °م', ' °C'), c: lowT ? 'red' : 'green' });
+      out.pills.push({ t: L('الملاحظة: ', 'Observation: ') + (v.t2Obs === 'normal' ? L('شك عادي', 'normal') : v.t2Obs === 'slow' ? L('متأخر', 'slow') : v.t2Obs === 'very' ? L('لسه طري', 'still soft') : L('سريع', 'rapid')), c: slow ? 'red' : (fast ? 'amber' : 'green') });
+
+      out.kpis.push({ big: L('تقدير', 'estimate'), label: L('زمن الشك — مش مقاس (محتاج C403 أو فيكات)', 'Setting time - not measured (needs C403 or Vicat)'), tone: 'grey' });
+      out.kpis.push({ big: f(minT, 0) + L(' °م', ' °C'), label: L('أقل حرارة صب مسموحة للقطاع', 'Minimum placing temp for the section'), tone: 'grey' });
+      out.kpis.push({ big: f(v.t2Hours, 0) + L(' ساعة', ' h'), label: L('الزمن من الصب', 'Time since placing'), tone: 'accent' });
+
+      if (cold || lowT) out.diags.push({
+        sev: cold ? 1 : 2,
+        title: L('طقس بارد أو حرارة صب أقل من الحد', 'Cold weather or placing temperature below the limit'),
+        why: L('ACI 306R-16 بيعرّف الطقس البارد لما حرارة الجو تنزل أو يُتوقع تنزل تحت 40 °ف (4 °م) خلال فترة الحماية. وASTM C94 §12.8 بيحدد أقل حرارة للخرسانة وقت الصب حسب حجم القطاع: 13 °م لأقل من 300 مم، و10 °م لـ300–900، و7 °م لـ900–1800، و5 °م لأكبر من 1800.', 'ACI 306R-16 defines cold weather as air temperature at or expected below 40 °F (4 °C) during the protection period. ASTM C94 12.8 sets minimum concrete temperature at placing by section size: 13 °C under 300 mm, 10 °C for 300-900, 7 °C for 900-1800, 5 °C over 1800.') + ' ' + L('المسجل: جو ', 'Recorded: air ') + f(v.t2Air, 1) + L(' °م، خرسانة ', ' °C, concrete ') + f(v.t2Conc, 1) + L(' °م، والحد للقطاع ', ' °C, limit for the section ') + f(minT, 0) + L(' °م.', ' °C.'),
+        problems: [L('تأخر الشك وضعف مقاومة مبكرة', 'Delayed set and low early strength'), L('خطر تجمد المية في العجينة لو نزلت تحت الصفر قبل المقاومة', 'Risk of freezing water in the paste before strength develops'), L('سطح ضعيف وغبار', 'Weak, dusty surface')],
+        check: L('قيس حرارة الخرسانة عند الصب، وسجّل أقل حرارة جو متوقعة خلال فترة الحماية. الحماية من التجمد مطلوبة لحد ما المقاومة توصل 3.5 ميجاباسكال (500 psi) حسب مبدأ ACI 306R.', 'Measure concrete temperature at placing and record the lowest expected air temperature during the protection period. Protection against freezing is required until the concrete reaches 3.5 MPa (500 psi) per ACI 306R.'),
+        fix: [L('تدفئة المكونات والمية (من غير تجاوز 32 °م للخرسانة)', 'Heat the materials and water (without exceeding 32 °C concrete)'), L('عزل القوالب وتغطية السطح', 'Insulate the forms and cover the surface'), L('تسريع مناسب لو موصى به (ACI 306R)', 'A suitable accelerator where recommended (ACI 306R)'), L('متفكش العزل مرة واحدة — نزّل الحرارة تدريجي', 'Do not strip insulation at once - reduce temperature gradually')],
+        ref: L('ACI 306R-16 §1.1 و§2.2 (تعريف الطقس البارد)، §3.2 (الحماية لحد 3.5 ميجاباسكال)، ASTM C94 §12.8 (أقل حرارة صب)', 'ACI 306R-16 1.1 and 2.2 (cold weather definition), 3.2 (protection to 3.5 MPa), ASTM C94 12.8 (minimum placing temperature)')
+      });
+
+      if (slow && retarder) out.diags.push({
+        sev: 2,
+        title: L('تأخر شك مع وجود مؤخر — احتمال جرعة زيادة', 'Slow set with a retarder present - possible overdose'),
+        why: L('الخلطة فيها مؤخر Type G بجرعة ', 'The mix has a Type G retarder at ') + f(v.t2Adm, 1) + L(' لتر/م³، والملاحظة شك متأخر بعد ', ' L/m³, and the observation is slow set after ') + f(v.t2Hours, 0) + L(' ساعة.', ' h.'),
+        problems: [L('تأخر التشطيب وفك القوالب', 'Delayed finishing and formwork removal'), L('نزف وفرز في بعض الحالات', 'Bleeding or segregation in some cases'), L('مقاومة مبكرة أقل', 'Lower early strength')],
+        check: L('راجع جرعة المؤخر في تذكرة الخلط ونشرة المنتج. القياس الحقيقي لزمن الشك بـ ASTM C403 (مقاومة اختراق) أو فيكات — الاتنين مش موجودين في المعمل، فالمسجل هنا ملاحظة مش رقم.', 'Check the retarder dose on the batch ticket and product sheet. Real setting time is measured by ASTM C403 (penetration resistance) or a Vicat apparatus - neither is in the lab, so what is recorded here is an observation, not a number.'),
+        fix: [L('ارجع للجرعة الموصى بها', 'Return to the recommended dose'), L('متستعجلش التشطيب — اتبع الملاحظة', 'Do not rush finishing - follow the observation'), L('لو الشك اتأخر جدًا، راجع مع المصمم قبل فك القوالب', 'If set is very late, review with the designer before removing forms')],
+        ref: L('ASTM C403/C403M (زمن الشك) — غير متاح في المعمل', 'ASTM C403/C403M (time of setting) - not available in the lab')
+      });
+
+      if (fast || hot) out.diags.push({
+        sev: 2,
+        title: L('شك سريع — حرارة عالية', 'Rapid set - high temperature'),
+        why: L('ACI 305R-20 §3.1 بيذكر زيادة معدل الشك مع الحرارة، وحرارة الخرسانة المسجلة ', 'ACI 305R-20 3.1 lists accelerated setting with temperature; recorded concrete temperature ') + f(v.t2Conc, 1) + ' °م.',
+        problems: [L('صعوبة التشغيل والتشطيب ووصلات باردة', 'Harder placing and finishing, cold joints')],
+        check: L('قيس حرارة الخرسانة عند الصب، وشوف الهبوط قبل وبعد النقل.', 'Measure concrete temperature at placing and compare slump before and after the haul.'),
+        fix: [L('تبريد الخلطة (تلج أو مية مبردة)', 'Cool the mix (ice or chilled water)'), L('مؤخر شك Type G بالجرعة الموصى بها', 'Type G retarder at the recommended dose'), L('تقصير النقل', 'Shorten the haul')],
+        ref: L('ACI 305R-20 §3.1 و§3.3', 'ACI 305R-20 3.1 and 3.3')
+      });
+
+      out.rows.push({ n: L('الحد الأدنى لحرارة الصب (القطاع)', 'Minimum placing temp (section)'), v: f(minT, 0) + L(' °م', ' °C'), s: L('ASTM C94 §12.8', 'ASTM C94 12.8'), tag: 'code' });
+      out.rows.push({ n: L('حرارة الخرسانة المسجلة', 'Recorded concrete temp'), v: f(v.t2Conc, 1) + L(' °م', ' °C'), s: L('قراءة ترمومتر', 'thermometer reading'), tag: 'meas' });
+      out.rows.push({ n: L('حرارة الجو', 'Air temp'), v: f(v.t2Air, 1) + L(' °م', ' °C'), s: L('قراءة', 'reading'), tag: 'meas' });
+      out.rows.push({ n: L('تعريف الطقس البارد', 'Cold weather definition'), v: L('أقل من 4 °م', 'below 4 °C'), s: L('ACI 306R-16 §1.1 و§2.2', 'ACI 306R-16 1.1 and 2.2'), tag: 'code' });
+      out.rows.push({ n: L('زمن الشك', 'Setting time'), v: L('مش مقاس', 'not measured'), s: L('محتاج ASTM C403 أو فيكات — مش في المعمل', 'needs ASTM C403 or Vicat - not in the lab'), tag: 'none' });
+      out.notes.push({ t: L('الكارت ده بيعتمد على الملاحظة والزمن، مش على قياس شك. أي رقم زمني هنا «تقدير» ومش «مقاس».', 'This card relies on observation and time, not on a setting measurement. Any time value here is an estimate, not a measurement.') });
+      return out;
+    },
+    refs: [L('ACI 306R-16 — Guide to Cold Weather Concreting (§1.1، §2.2، §3.2، §7)', 'ACI 306R-16 - Guide to Cold Weather Concreting (1.1, 2.2, 3.2, 7)'), L('ACI 305R-20 §3.1 و§3.3', 'ACI 305R-20 3.1 and 3.3'), L('ASTM C94 §12.8 — أقل حرارة صب', 'ASTM C94 12.8 - minimum placing temperature'), L('ASTM C403/C403M — زمن الشك بمقاومة الاختراق (غير متاح)', 'ASTM C403/C403M - time of setting by penetration resistance (not available)')]
+  });
+
+  /* ===== ٥) المقاومة ===== */
+  PATHS.push({
+    id: 'strength',
+    tab: L('المقاومة', 'Strength'),
+    title: L('مسار نقص المقاومة', 'Strength deficiency path'),
+    intro: L('حدود القبول من ACI 318-19 §26.12.3.1، والعينات القلبية من §26.12.6.1. حد ECP 203 مش متحقق عندنا لأن الكود مش محمّل — مفيش رقم ECP مخترع هنا.', 'Acceptance limits from ACI 318-19 26.12.3.1 and cores from 26.12.6.1. The ECP 203 limit is not verified here because the code is not loaded - no ECP number is invented.'),
+    groups: [
+      { t: L('التصميم', 'Design'), f: ['c2Fc', 'c2Type'] },
+      { t: L('آخر ٣ نتائج مقاومة (كجم/سم²)', 'Last three strength results (kg/cm²)'), f: ['c2R1', 'c2R2', 'c2R3'] },
+      { t: L('ظروف التنفيذ', 'Execution conditions'), f: ['c2Age', 'c2Wc', 'c2Cure'] }
+    ],
+    fields: {
+      c2Fc: { l: L('المقاومة المطلوبة f\'c كجم/سم²', 'Specified f\'c kg/cm²'), d: '300' },
+      c2Type: { l: L('نوع العينة', 'Specimen type'), type: 'sel', d: 'cyl', opts: [{ v: 'cyl', l: L('أسطوانة (ASTM C39)', 'cylinder (ASTM C39)') }, { v: 'cube', l: L('مكعب', 'cube') }] },
+      c2R1: { l: L('نتيجة ١', 'Result 1'), d: '285' },
+      c2R2: { l: L('نتيجة ٢', 'Result 2'), d: '272' },
+      c2R3: { l: L('نتيجة ٣', 'Result 3'), d: '258' },
+      c2Age: { l: L('العمر عند الاختبار (يوم)', 'Test age (days)'), d: '28' },
+      c2Wc: { l: L('نسبة م/أ', 'w/cm'), d: '0.49' },
+      c2Cure: { l: L('المعالجة', 'Curing'), type: 'sel', d: 'wet', opts: [{ v: 'wet', l: L('معالجة مية', 'water curing') }, { v: 'compound', l: L('مركب معالجة', 'curing compound') }, { v: 'none', l: L('مفيش', 'none') }] }
+    },
+    compute: function (v) {
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+      var res = [v.c2R1, v.c2R2, v.c2R3].filter(function (x) { return x != null; });
+      var avg = res.length ? res.reduce(function (a, b) { return a + b; }, 0) / res.length : null;
+      var low = res.length ? Math.min.apply(null, res) : null;
+      var fc = v.c2Fc;
+      // 500 psi = 3.447 MPa = 35.2 kg/cm2 ; 0.9f'c فوق 5000 psi (=352 kg/cm2)
+      var margin = (fc != null && fc > 352) ? 0.1 * fc : 35.2;
+      var limit = fc != null ? fc - margin : null;
+      var failAvg = (avg != null && fc != null) ? avg < fc : null;
+      var failLow = (low != null && limit != null) ? low < limit : null;
+      var fail = failAvg || failLow;
+
+      out.verdict = fail ? { cls: 'hot', title: L('الوضع: نتائج خارج حدود قبول ACI 318', 'Condition: results outside the ACI 318 acceptance limits') }
+        : { cls: 'ok', title: L('الوضع: النتائج داخل حدود قبول ACI 318', 'Condition: results within the ACI 318 acceptance limits') };
+
+      out.pills.push(avg == null ? { t: L('محتاج ٣ نتائج', 'needs three results'), c: 'grey' }
+        : { t: L('متوسط ٣ نتائج ', 'Average of three ') + f(avg, 1) + L(' مقابل المطلوب ', ' vs specified ') + f(fc, 1), c: failAvg ? 'red' : 'green' });
+      out.pills.push(low == null ? { t: L('محتاج أقل نتيجة', 'needs the lowest result'), c: 'grey' }
+        : { t: L('أقل نتيجة ', 'Lowest result ') + f(low, 1) + L(' — الحد ', ' - limit ') + f(limit, 1), c: failLow ? 'red' : 'green' });
+      out.pills.push({ t: L('حد ECP 203: مش متحقق عندنا', 'ECP 203 limit: not verified here'), c: 'amber' });
+
+      out.kpis.push({ big: avg == null ? '-' : f(avg, 1), label: L('متوسط ٣ نتائج كجم/سم²', 'Average of three kg/cm²'), tone: failAvg ? 'accent' : 'grey' });
+      out.kpis.push({ big: low == null ? '-' : f(low, 1), label: L('أقل نتيجة', 'Lowest result'), tone: failLow ? 'accent' : 'grey' });
+      out.kpis.push({ big: fc == null ? '-' : f(fc, 1), label: L('المقاومة المطلوبة', 'Specified strength'), tone: 'grey' });
+
+      if (fail) out.diags.push({
+        sev: 1,
+        title: L('نتيجة مقاومة خارج حدود ACI 318', 'Strength result outside the ACI 318 limits'),
+        why: L('ACI 318-19 §26.12.3.1: النتائج مقبولة لو (١) متوسط ٣ اختبارات متتالية يساوي أو يزيد عن f\'c، و(٢) كل اختبار فردي يزيد عن (f\'c − 500 psi) أو 0.9f\'c لو f\'c أكبر من 5000 psi. 500 psi = 3.45 ميجاباسكال = 35.2 كجم/سم².', 'ACI 318-19 26.12.3.1: results are acceptable if (1) the average of three consecutive tests equals or exceeds f\'c, and (2) each individual test exceeds (f\'c - 500 psi) or 0.9f\'c if f\'c exceeds 5000 psi. 500 psi = 3.45 MPa = 35.2 kg/cm².') + ' ' + L('المتوسط ', 'Average ') + f(avg, 1) + L(' وأقل نتيجة ', ' and lowest ') + f(low, 1) + L(' كجم/سم².', ' kg/cm².'),
+        problems: [L('عنصر مش مطابق للمقاومة المطلوبة', 'Member not meeting the specified strength'), L('لو النقص كبير، قرار إنشائي مطلوب', 'If the deficit is large, a structural decision is needed')],
+        check: L('راجع العينات والاختبار نفسه أولًا (C39: معايرة الماكينة، معدل التحميل، المعالجة، نقل العينات). لو النتائج سليمة، الخطوة القادمة عينات قلبية.', 'Check the specimens and the test first (C39: machine calibration, loading rate, curing, transport). If results are sound, the next step is cores.'),
+        fix: [L('عينات قلبية: ٣ قلوب، متوسطها ≥ 85٪ من f\'c ولا قلب أقل من 75٪ (ACI 318-19 §26.12.6.1)', 'Cores: three cores averaging at least 85% of f\'c with none below 75% (ACI 318-19 26.12.6.1)'), L('راجع م/أ والمعالجة ودرجة الحرارة أثناء التنفيذ', 'Review w/cm, curing and temperature during execution'), L('أي تعديل إنشائي قرار المصمم مش البرنامج', 'Any structural remedy is the designer\'s decision, not the app\'s')],
+        ref: L('ACI 318-19 §26.12.3.1 (القبول) و§26.12.6.1 (القلوب)، ASTM C39/C39M', 'ACI 318-19 26.12.3.1 (acceptance) and 26.12.6.1 (cores), ASTM C39/C39M')
+      });
+
+      if (!fail && avg != null && fc != null && avg - fc < 0.05 * fc) out.notes.push({ t: L('المتوسط قريب من المطلوب (فرق أقل من 5٪). ACI 318 بيطلب f\'cr أعلى من f\'c لتغطية التشتت — راجع هامش التصميم.', 'The average is close to the specified value (less than 5% margin). ACI 318 requires f\'cr above f\'c to cover variability - review the design margin.') });
+      if (v.c2Cure === 'none') out.notes.push({ t: L('مفيش معالجة مسجلة — ده سبب مباشر لمقاومة أقل، خصوصًا في السطح. المعالجة مرجعها ACI 308R.', 'No curing recorded - a direct cause of lower strength, especially at the surface. Curing is covered by ACI 308R.') });
+      if (v.c2Wc != null && v.c2Wc > 0.50) out.notes.push({ t: L('نسبة م/أ المسجلة ', 'Recorded w/cm ') + f(v.c2Wc, 2) + L(' — راجعها مع فئة التعرض في مسار المياه والإضافات.', ' - review it against the exposure class in the water path.') });
+
+      out.rows.push({ n: L('متوسط ٣ نتائج', 'Average of three'), v: avg == null ? '-' : f(avg, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('محسوب من نتائجك', 'calculated from your results'), tag: 'calc' });
+      out.rows.push({ n: L('أقل نتيجة', 'Lowest result'), v: low == null ? '-' : f(low, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('نتيجة اختبار', 'test result'), tag: 'meas' });
+      out.rows.push({ n: L('حد الفردي (f\'c − 500 psi)', 'Individual limit (f\'c - 500 psi)'), v: limit == null ? '-' : f(limit, 1) + L(' كجم/سم²', ' kg/cm²'), s: L('ACI 318-19 §26.12.3.1', 'ACI 318-19 26.12.3.1'), tag: 'code' });
+      out.rows.push({ n: L('حد ECP 203', 'ECP 203 limit'), v: L('مش متحقق', 'not verified'), s: L('الكود مش محمّل — مفيش رقم مخترع', 'code not loaded - no invented number'), tag: 'unv' });
+      out.rows.push({ n: L('العمر عند الاختبار', 'Test age'), v: f(v.c2Age, 0) + L(' يوم', ' days'), s: L('من سجل الاختبار', 'from the test record'), tag: 'meas' });
+      return out;
+    },
+    refs: [L('ACI 318-19 §26.12.3.1 — قبول نتائج المقاومة', 'ACI 318-19 26.12.3.1 - acceptance of strength results'), L('ACI 318-19 §26.12.6.1 — العينات القلبية (85٪ / 75٪)', 'ACI 318-19 26.12.6.1 - cores (85% / 75%)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ACI 308R — المعالجة', 'ACI 308R - curing'), L('ECP 203 — مش متحقق عندنا (الكود مش محمّل)', 'ECP 203 - not verified here (code not loaded)')]
+  });
+
+  /* ===== ٦) فك الشدة ===== */
+  PATHS.push({
+    id: 'strip',
+    tab: L('فك الشدة', 'Stripping'),
+    title: L('مسار سقوط العنصر عند فك الشدة', 'Early stripping / formwork removal path'),
+    intro: L('فك الشدة قرار مقاومة مش قرار وقت: مفيش ساعات ولا درجة في البرنامج. أي علامة خطر = وقف العمل وإبعاد الناس لحد ما المهندس الإنشائي المسؤول يبص.', 'Stripping is a strength decision, not a time decision: no hours and no score in this app. Any sign of danger = stop work, keep people away, until the responsible structural engineer looks.'),
+    groups: [
+      { t: L('العنصر', 'Member'), f: ['r2El', 'r2Age'] },
+      { t: L('المقاومة', 'Strength'), f: ['r2Fc', 'r2Req', 'r2Meas'] },
+      { t: L('الملاحظة في الموقع', 'Site observation'), f: ['r2Signs', 'r2Props'] }
+    ],
+    fields: {
+      r2El: { l: L('نوع العنصر', 'Member type'), type: 'sel', d: 'slab', opts: [{ v: 'slab', l: L('بلاطة', 'slab') }, { v: 'beam', l: L('كمرة', 'beam') }, { v: 'col', l: L('عمود', 'column') }, { v: 'wall', l: L('حائط', 'wall') }] },
+      r2Age: { l: L('العمر عند الفك (يوم)', 'Age at stripping (days)'), d: '3' },
+      r2Fc: { l: L('المقاومة المطلوبة f\'c كجم/سم²', 'Specified f\'c kg/cm²'), d: '300' },
+      r2Req: { l: L('المقاومة المطلوبة للفك (من المصمم) كجم/سم²', 'Required strength for stripping (from designer) kg/cm²'), d: '', hint: L('من المصمم — UNVERIFIED', 'from the designer - UNVERIFIED') },
+      r2Meas: { l: L('مقاومة مقاسة عند الفك كجم/سم²', 'Measured strength at stripping kg/cm²'), d: '', hint: L('C39 أو اختبار في الموقع', 'C39 or in-place test') },
+      r2Signs: { l: L('علامات في الموقع', 'Signs on site'), type: 'sel', d: 'none', opts: [{ v: 'none', l: L('مفيش', 'none') }, { v: 'deflect', l: L('ترخيم واضح', 'visible deflection') }, { v: 'crack', l: L('شقوق', 'cracks') }, { v: 'sound', l: L('صوت أو اهتزاز', 'noise or movement') }] },
+      r2Props: { l: L('الدعامات/الشدات', 'Props and shores'), type: 'sel', d: 'kept', opts: [{ v: 'kept', l: L('لسه مركبة', 'still in place') }, { v: 'partial', l: L('فك جزئي', 'partially removed') }, { v: 'all', l: L('اتفكت كلها', 'all removed') }] }
+    },
+    compute: function (v) {
+      var out = { pills: [], kpis: [], diags: [], rows: [], notes: [] };
+      var danger = v.r2Signs !== 'none';
+      var noStrength = v.r2Meas == null;
+      var haveReq = v.r2Req != null;
+      var below = (v.r2Meas != null && haveReq) ? v.r2Meas < v.r2Req : null;
+
+      out.verdict = danger ? { cls: 'hot', title: L('وقف: علامة خطر — متكملش فك', 'STOP: danger sign - do not continue stripping') }
+        : (noStrength ? { cls: 'warn', title: L('الوضع: مفيش دليل مقاومة — الفك قرار مهندس', 'Condition: no strength evidence - stripping is the engineer\'s decision') }
+          : (below ? { cls: 'hot', title: L('الوضع: المقاسة أقل من المطلوبة للفك', 'Condition: measured strength below the required value') }
+            : { cls: 'ok', title: L('الوضع: المقاسة تساوي أو تزيد عن المطلوبة للفك', 'Condition: measured strength meets or exceeds the required value') }));
+
+      out.pills.push(danger ? { t: L('علامة خطر مسجلة', 'danger sign recorded'), c: 'red' } : { t: L('مفيش علامة خطر', 'no danger sign'), c: 'green' });
+      out.pills.push(noStrength ? { t: L('مقاومة الفك: مش مقاسة', 'stripping strength: not measured'), c: 'red' } : { t: L('مقاومة مقاسة ', 'measured strength ') + f(v.r2Meas, 1), c: below ? 'red' : 'green' });
+      out.pills.push({ t: L('العمر ', 'age ') + f(v.r2Age, 0) + L(' يوم — العمر لوحده مش دليل', ' days - age alone is not evidence'), c: 'amber' });
+
+      out.kpis.push({ big: noStrength ? L('مش مقاسة', 'not measured') : f(v.r2Meas, 1), label: L('مقاومة العنصر عند الفك كجم/سم²', 'In-place strength at stripping kg/cm²'), tone: noStrength ? 'grey' : (below ? 'accent' : 'accent') });
+      out.kpis.push({ big: haveReq ? f(v.r2Req, 1) : L('مش محدد', 'not set'), label: L('المطلوبة للفك (من المصمم)', 'Required for stripping (designer)'), tone: 'grey' });
+      out.kpis.push({ big: f(v.r2Age, 0) + L(' يوم', ' days'), label: L('العمر عند الفك', 'Age at stripping'), tone: 'grey' });
+
+      if (danger) out.diags.push({
+        sev: 1,
+        title: L('علامة خطر — وقف العمل فورًا', 'Danger sign - stop work now'),
+        why: L('علامة مسجلة: ', 'Recorded sign: ') + (v.r2Signs === 'deflect' ? L('ترخيم واضح', 'visible deflection') : v.r2Signs === 'crack' ? L('شقوق', 'cracks') : L('صوت أو اهتزاز', 'noise or movement')) + L(' مع حالة الدعامات: ', ' with props: ') + (v.r2Props === 'kept' ? L('لسه مركبة', 'still in place') : v.r2Props === 'partial' ? L('فك جزئي', 'partially removed') : L('اتفكت كلها', 'all removed')) + '.',
+        problems: [L('خطر سقوط عنصر أو انهيار جزئي', 'Risk of collapse or partial failure'), L('خطر على الناس في الموقع', 'Risk to people on site')],
+        check: L('أوقف الفك، أعد الدعامات لو ممكن بأمان، وأبعد الناس عن المنطقة. متقيسش ومتحاولش تصلّح من نفسك.', 'Stop stripping, re-prop if it can be done safely, and keep people away. Do not test or repair it yourself.'),
+        fix: [L('إبعاد الناس ووقف العمل في المنطقة', 'Keep people away and stop work in the area'), L('المهندس الإنشائي المسؤول يبص ويقرر', 'The responsible structural engineer inspects and decides'), L('مترجعش للفك غير بقرار مكتوب', 'Do not resume stripping without a written decision')],
+        ref: L('ACI 347R-14 §5.7 (فك الشدات والدعامات) — القرار قرار مقاومة ومهندس', 'ACI 347R-14 5.7 (removal of forms and supports) - a strength and engineer decision')
+      });
+
+      if (noStrength) out.diags.push({
+        sev: 2,
+        title: L('مفيش دليل مقاومة قبل الفك', 'No strength evidence before stripping'),
+        why: L('العمر المسجل ', 'Recorded age ') + f(v.r2Age, 0) + L(' يوم، ومفيش مقاومة مقاسة ولا مقاومة مطلوبة للفك محددة. البرنامج مش بيحسب ساعات فك ولا بيدي درجة — الفك قرار مقاومة.', ' days, with no measured strength and no required stripping strength set. The app does not compute stripping hours and gives no score - stripping is a strength decision.'),
+        problems: [L('الفك على العمر لوحده خطر', 'Stripping on age alone is a risk')],
+        check: L('المطلوب: مقاومة مقاسة (C39 على عينات معالجة زي العنصر، أو اختبار في الموقع) والمقاومة المطلوبة من المصمم.', 'Required: measured strength (C39 on specimens cured like the member, or an in-place test) plus the required strength from the designer.'),
+        fix: [L('سيب الدعامات لحد ما يبقى فيه مقاومة مقاسة', 'Keep props until measured strength exists'), L('اطلب المقاومة المطلوبة للفك من المصمم', 'Ask the designer for the required stripping strength')],
+        ref: L('ACI 347R-14 §5.7، ACI 306R-16 §8.5 (تحقيق مقاومة التصميم)', 'ACI 347R-14 5.7, ACI 306R-16 8.5 (attainment of design strength)')
+      });
+
+      if (below) out.diags.push({
+        sev: 1,
+        title: L('المقاسة أقل من المطلوبة للفك', 'Measured strength below the required value'),
+        why: L('المقاسة ', 'Measured ') + f(v.r2Meas, 1) + L(' والمطلوبة ', ' vs required ') + f(v.r2Req, 1) + L(' كجم/سم² (المطلوبة من المصمم — UNVERIFIED).', ' kg/cm² (required value from the designer - UNVERIFIED).'),
+        problems: [L('العنصر مش قادر يشيل نفسه والحمل عليه', 'Member cannot carry its own weight and the load on it')],
+        check: L('سيب الدعامات، وراجع المقاومة بعد فترة، أو استشير المصمم.', 'Keep the props, re-check strength later, or consult the designer.'),
+        fix: [L('إعادة الدعامات', 'Re-prop'), L('فك على مراحل بعد تحقق المقاومة', 'Remove in stages after strength is verified')],
+        ref: L('ACI 347R-14 §5.7', 'ACI 347R-14 5.7')
+      });
+
+      out.rows.push({ n: L('العمر عند الفك', 'Age at stripping'), v: f(v.r2Age, 0) + L(' يوم', ' days'), s: L('مقاس من تاريخ الصب', 'from the placing date'), tag: 'meas' });
+      out.rows.push({ n: L('مقاومة عند الفك', 'Strength at stripping'), v: noStrength ? L('مش مقاسة', 'not measured') : f(v.r2Meas, 1) + L(' كجم/سم²', ' kg/cm²'), s: noStrength ? L('محتاج C39 أو اختبار موقع', 'needs C39 or an in-place test') : L('اختبار مقاومة', 'strength test'), tag: noStrength ? 'none' : 'meas' });
+      out.rows.push({ n: L('المطلوبة للفك', 'Required for stripping'), v: haveReq ? f(v.r2Req, 1) + L(' كجم/سم²', ' kg/cm²') : L('مش محددة', 'not set'), s: L('من المصمم — UNVERIFIED', 'from the designer - UNVERIFIED'), tag: haveReq ? 'unv' : 'none' });
+      out.notes.push({ t: L('مفيش في البرنامج ساعات فك ولا درجة للفك: الفك قرار مقاومة، وعلامة الخطر بتوقف العمل لحد ما المهندس يبص.', 'The app has no stripping hours and no stripping score: stripping is a strength decision, and a danger sign stops work until the engineer looks.') });
+      return out;
+    },
+    refs: [L('ACI 347R-14 §5.7 — فك الشدات والدعامات (قرار مقاومة)', 'ACI 347R-14 5.7 - removal of forms and supports (a strength decision)'), L('ACI 306R-16 §7.6 (فرق الحرارة المسموح عند الفك) و§8.5 (تحقيق مقاومة التصميم)', 'ACI 306R-16 7.6 (allowable temperature differential at stripping) and 8.5 (attainment of design strength)'), L('ASTM C39/C39M — مقاومة الضغط', 'ASTM C39/C39M - compressive strength'), L('ECP 203 — مش متحقق عندنا', 'ECP 203 - not verified here')]
+  });
+
+  /* ---------- الرسم ---------- */
+  var TAGLAB = {
+    meas: L('مقاس', 'measured'), calc: L('محسوب', 'calculated'), est: L('تقدير', 'estimate'),
+    code: L('كود', 'code'), unv: L('UNVERIFIED', 'UNVERIFIED'), obs: L('ملاحظة', 'observed'), none: ''
+  };
+  var TAGCLS = { meas: 'green', calc: 'grey', est: 'amber', code: 'green', unv: 'amber', obs: 'grey', none: 'grey' };
+
+  function curPath() {
+    var p = PATHS.filter(function (x) { return x.id === S.path; })[0];
+    return p || PATHS[0];
   }
 
-  function pill(txt, cls) { return '<span class="pill ' + cls + '">' + esc(txt) + '</span>'; }
+  function vals(p) {
+    if (!S.vals[p.id]) {
+      var o = {};
+      Object.keys(p.fields).forEach(function (k) { o[k] = p.fields[k].d; });
+      S.vals[p.id] = o;
+    }
+    return S.vals[p.id];
+  }
+
+  function readVals(p) {
+    var o = {}, st = vals(p);
+    Object.keys(p.fields).forEach(function (k) {
+      var fld = p.fields[k], el = $('f_' + k);
+      var raw = el ? el.value : st[k];
+      o[k] = (fld.type === 'sel') ? raw : n(raw);
+    });
+    return o;
+  }
+
+  function renderTabs() {
+    $('tabs').innerHTML = PATHS.map(function (p) {
+      return '<button class="tab' + (p.id === S.path ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.tab) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.onclick = function () { S.path = b.getAttribute('data-p'); location.hash = S.path; render(); };
+    });
+  }
+
+  function renderForm(p) {
+    var st = vals(p), h = '';
+    p.groups.forEach(function (g) {
+      h += '<section class="card"><h2>' + esc(g.t) + '</h2><div class="grid2">';
+      g.f.forEach(function (k) {
+        var fld = p.fields[k];
+        var v = st[k] == null ? '' : st[k];
+        if (fld.type === 'sel') {
+          h += '<div><label for="f_' + k + '">' + esc(fld.l) + (fld.hint ? ' <span class="hint">(' + esc(fld.hint) + ')</span>' : '') + '</label><select id="f_' + k + '">'
+            + fld.opts.map(function (o) { return '<option value="' + esc(o.v) + '"' + (String(o.v) === String(v) ? ' selected' : '') + '>' + esc(o.l) + '</option>'; }).join('')
+            + '</select></div>';
+        } else {
+          h += '<div><label for="f_' + k + '">' + esc(fld.l) + (fld.hint ? ' <span class="hint">(' + esc(fld.hint) + ')</span>' : '') + '</label><input id="f_' + k + '" inputmode="decimal" value="' + esc(String(v)) + '"></div>';
+        }
+      });
+      h += '</div></section>';
+    });
+    $('form').innerHTML = h;
+    Object.keys(p.fields).forEach(function (k) {
+      var el = $('f_' + k);
+      if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', function () {
+        vals(p)[k] = el.value; try { localStorage.setItem('cdx-vals', JSON.stringify(S.vals)); } catch (e) {} drawOut(p);
+      });
+    });
+  }
+
+  function drawOut(p) {
+    var v = readVals(p), r;
+    try { r = p.compute(v); } catch (e) { r = null; }
+    if (!r) { $('out').innerHTML = ''; return; }
+    var h = '<div class="verdict ' + r.verdict.cls + '"><h3>' + esc(r.verdict.title) + '</h3><div class="pills">'
+      + (r.pills || []).map(function (x) { return pill(x.t, x.c); }).join('') + '</div></div>';
+
+    h += '<div class="kpis">' + r.kpis.map(function (k) {
+      return '<div class="kpi"><div class="big' + (k.tone === 'grey' ? ' grey' : '') + '">' + esc(k.big) + '</div><small>' + esc(k.label) + '</small></div>';
+    }).join('') + '</div>';
+
+    (r.diags || []).forEach(function (d) {
+      var sev = d.sev === 1 ? 'sev-1' : (d.sev === 2 ? 'sev-2' : '');
+      h += '<div class="diag ' + sev + '"><h4>' + esc(d.title) + (d.measured ? ' ' + pill(TAGLAB.meas, 'green') : '') + '</h4>'
+        + '<p class="why">' + esc(d.why) + '</p>'
+        + '<div class="blk"><b>' + L('المشاكل المتوقعة', 'Expected problems') + '</b><ul>' + d.problems.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'
+        + '<div class="blk"><b>' + L('الرقم اللي تتأكد منه في الموقع', 'The number to verify on site') + '</b><div>' + esc(d.check) + '</div></div>'
+        + '<div class="blk"><b>' + L('التصحيح', 'Correction') + '</b><ul>' + d.fix.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'
+        + '<span class="src">' + L('المصدر: ', 'Source: ') + esc(d.ref) + '</span></div>';
+    });
+
+    if (!(r.diags || []).length) h += '<div class="note">' + L('مفيش مؤشر فوق الحدود بالأرقام دي. الرقم اللي يحكم دايمًا هو المقاس في الموقع.', 'No indicator above the limits with these values. The measured site value always governs.') + '</div>';
+
+    h += '<div class="tbl"><table><tbody>' + r.rows.map(function (x) {
+      var tag = x.tag && x.tag !== 'none' ? pill(TAGLAB[x.tag] || '', TAGCLS[x.tag] || 'grey') : '';
+      return '<tr><th>' + esc(x.n) + '</th><td class="v">' + esc(x.v) + '<span class="t">' + esc(x.s) + '</span></td><td class="tagcell">' + tag + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+
+    (r.notes || []).forEach(function (nt) { if (nt && nt.t) h += '<div class="note">' + esc(nt.t) + '</div>'; });
+
+    h += '<div class="note">' + L('«مقاس» = قراءة من الموقع · «محسوب» = حساب من مدخلاتك · «تقدير» = مدخلات مش مقاسة في الصبة · «من الكود» = حد مقتبس بالبند · «UNVERIFIED» = قيمة من مواصفتك أو نشرة منتج لسه مش متأكدة من مصدر رسمي عندنا.', '"measured" = site reading; "calculated" = from your inputs; "estimate" = inputs not measured on the pour; "from code" = a limit quoted with its clause; "UNVERIFIED" = a value from your specification or a product sheet, not yet confirmed against an official source here.') + '</div>';
+    $('out').innerHTML = h;
+  }
+
+  function renderRefs(p) {
+    $('refs').innerHTML = '<h2>' + L('المصادر المستخدمة في المسار', 'Sources used in this path') + '</h2><ul>'
+      + p.refs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>'
+      + '<p class="fine">' + L('نص بنود الكود مش محمّل عندنا: بنسمّي القسم والموضوع ومش بننقل نص البند. قيم ECP 203 بتتدخل بإيدك ومعلّمة UNVERIFIED لحد ما الكود يتحمّل. أي فرق بين ACI وECP بيتقال صريح في المسار.', 'Code clause text is not loaded here: we name the section and topic, we do not quote the clause. ECP 203 values are entered by you and marked UNVERIFIED until the code is loaded. Any ACI-vs-ECP difference is stated explicitly in the path.') + '</p>';
+  }
 
   function render() {
-    var i = read();
-    var mt = mixTemp(i);
-    var calcT = mt ? mt.t : null;
-    var tcSource = 'مقاس';
-    var tc = i.tMeas;
-    if (tc == null) { tc = calcT; tcSource = 'محسوب من المعادلة'; }
-
-    var evObj = (tc != null && i.ta != null && i.rh != null) ? evap(i, tc) : null;
-    var ev = evObj ? Math.max(0, evObj.e) : null;
-
-    var out = [];
-    var tempHigh = tc != null && tc >= LIM.temp;
-    var evapHigh = ev != null && ev > LIM.evap;
-    var any = tempHigh || evapHigh;
-
-    // ---- الحكم
-    var vcls = any ? (tempHigh && evapHigh ? 'hot' : 'warn') : 'ok';
-    var vtitle = any
-      ? (tempHigh && evapHigh ? 'الوضع: حرارة عالية وتبخر عالي' : (tempHigh ? 'الوضع: حرارة عالية' : 'الوضع: تبخر عالي'))
-      : 'الوضع: مفيش مؤشر فوق الحدود بالأرقام المدخلة';
-    out.push('<div class="verdict ' + vcls + '"><h3>' + vtitle + '</h3>'
-      + '<div class="pills">'
-      + (tc != null
-        ? pill('حرارة الخرسانة ' + f(tc, 1) + ' °م — ' + (tempHigh ? 'فوق 35' : 'تحت 35'), tempHigh ? 'red' : 'green')
-        : pill('حرارة الخرسانة: كمّل كميات الخلطة', 'grey'))
-      + (ev != null
-        ? pill('التبخر ' + f(ev, 2) + ' كجم/م²/س — ' + (evapHigh ? 'فوق 1.0' : 'تحت 1.0'), evapHigh ? 'red' : 'green')
-        : pill('التبخر: محتاج حرارة ورطوبة ورياح', 'grey'))
-      + pill(tcSource === 'مقاس' ? 'حرارة مقاسة' : 'حرارة محسوبة = تقدير', tcSource === 'مقاس' ? 'green' : 'amber')
-      + '</div></div>');
-
-    // ---- الأرقام الأساسية
-    out.push('<div class="kpis">'
-      + '<div class="kpi"><div class="big' + (i.tMeas == null ? ' grey' : '') + '">' + (tc == null ? '-' : f(tc, 1) + ' °م') + '</div><small>' + (i.tMeas == null ? 'حرارة الخرسانة — محسوبة (تقدير)' : 'حرارة الخرسانة المقاسة') + '</small></div>'
-      + '<div class="kpi"><div class="big' + (evapHigh ? '' : ' grey') + '">' + (ev == null ? '-' : f(ev, 2)) + '</div><small>معدل التبخر كجم/م²/ساعة</small></div>'
-      + '<div class="kpi"><div class="big' + (i.slumpIn != null && i.slumpOut != null ? '' : ' grey') + '">'
-      + (i.slumpIn != null && i.slumpOut != null ? f(Math.max(0, i.slumpIn - i.slumpOut), 1) + ' سم' : '-')
-      + '</div><small>فقد الهبوط المقاس</small></div>'
-      + '</div>');
-
-    // ---- التشخيص
-    var items = diag(i, mt, ev, tc, tcSource);
-    if (!items.length) {
-      out.push('<div class="note"><b>مفيش مشكلة متوقعة بالأرقام دي.</b> راجع برضه: الرقم اللي يحكم في الموقع هو حرارة الخرسانة المقاسة والهبوط المقاس، مش المحسوب. ولو الشك أو التشطيب فيه مشكلة، المشكلة مش بالضرورة حرارة — المسار ده بيغطي الحرارة والتبخر بس.</div>');
-    } else {
-      items.forEach(function (it) {
-        var sev = it.sev === 1 ? 'sev-1' : (it.sev === 2 ? 'sev-2' : '');
-        out.push('<div class="diag ' + sev + '">'
-          + '<h4>' + esc(it.title) + (it.measured ? ' ' + pill('مقاس', 'green') : '') + '</h4>'
-          + '<p class="why">' + esc(it.why) + '</p>'
-          + '<div class="blk"><b>المشاكل المتوقعة</b><ul>' + it.problems.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>'
-          + '<div class="blk"><b>الرقم اللي تتأكد منه في الموقع</b><div>' + esc(it.check) + '</div></div>'
-          + '<div class="blk"><b>التصحيح</b><ul>' + it.fix.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>'
-          + '<span class="src">المصدر: ' + esc(it.ref) + '</span>'
-          + '</div>');
-      });
-    }
-
-    // ---- جدول الأرقام ومصادرها
-    var rows = [];
-    if (mt) {
-      rows.push(['حرارة الخلط المحسوبة', f(calcT, 1) + ' °م', 'معادلة موزونة ٠٫٢٢ — ACI 305R ملحق أ', 'تقدير']);
-      rows.push(['مياه الركام', f(mt.mwa, 1) + ' كجم', 'من نفس المعادلة (رطوبة الركام)', 'تقدير']);
-      rows.push(['مياه مضافة', f(mt.free, 1) + ' لتر', 'من نفس المعادلة (المية − مياه الركام)', 'تقدير']);
-    }
-    rows.push(['حرارة الخرسانة المستخدمة', tc == null ? '-' : f(tc, 1) + ' °م', tcSource === 'مقاس' ? 'قراءة ترمومتر في الموقع' : 'محسوبة من المعادلة', tcSource === 'مقاس' ? 'مقاس' : 'تقدير']);
-    rows.push(['معدل التبخر', ev == null ? '-' : f(ev, 2) + ' كجم/م²/ساعة', 'معادلة منزل — ACI 305R قسم ٤٫٢', ev == null ? '-' : 'محسوب']);
-    if (evObj && evObj.neg) rows.push(['ملاحظة التبخر', 'النتيجة سالبة', 'الجو رطب وحرارة السطح قريبة من حرارة الجو: مفيش تبخر محسوب', '-']);
-    rows.push(['فقد الهبوط', (i.slumpIn != null && i.slumpOut != null) ? f(Math.max(0, i.slumpIn - i.slumpOut), 1) + ' سم' : '-', (i.slumpIn != null && i.slumpOut != null) ? 'قراءتين هبوط في الموقع' : 'محتاج قراءتين', (i.slumpIn != null && i.slumpOut != null) ? 'مقاس' : '-']);
-    if (i.haul != null) rows.push(['زمن النقل', f(i.haul, 0) + ' دقيقة', 'مدخل من الموقع', 'مقاس']);
-
-    out.push('<div class="tbl"><table><tbody>' + rows.map(function (r) {
-      var cls = r[3] === 'مقاس' ? 'green' : (r[3] === 'تقدير' ? 'amber' : (r[3] === 'محسوب' ? 'grey' : 'grey'));
-      return '<tr><th>' + esc(r[0]) + '</th><td class="v">' + esc(r[1]) + '<span class="t">' + esc(r[2]) + '</span></td><td style="width:74px;text-align:end">' + (r[3] && r[3] !== '-' ? pill(r[3], cls) : '') + '</td></tr>';
-    }).join('') + '</tbody></table></div>');
-
-    out.push('<div class="note"><b>الفرق بين «مقاس» و«تقدير»:</b> «مقاس» يعني قراءة من الموقع أو رقم خارج من معادلة منشورة بمدخلاتك. «تقدير» يعني محسوب من مدخلات لسه مش مقاسة في الصبة (زي حرارة الركام أو الأسمنت لو مش مقاسة بترمومتر) — الرقم ده للتحذير المبكر مش للحكم.</div>');
-
-    $('out').innerHTML = out.join('');
+    var p = curPath();
+    document.documentElement.lang = S.lang;
+    document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
+    $('appName').textContent = L('تشخيص مشاكل الخرسانة', 'Concrete Diagnosis');
+    $('appSub').textContent = L('نسخة ٠٫٢ — ستة مسارات تشخيص', 'v0.2 - six diagnosis paths');
+    $('tagDiag').textContent = L('تشخيص مش سجل', 'diagnosis, not a record');
+    $('brandMark').textContent = L('ح', 'C');
+    $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
+    $('foot').textContent = L('نسخة ٠٫٢ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.2 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
+    renderTabs();
+    renderForm(p);
+    drawOut(p);
+    renderRefs(p);
   }
 
-  ['ta', 'rh', 'wind', 'haul', 'tAgg', 'tCem', 'tWat', 'moist', 'ice', 'tMeas', 'mCem', 'mWat', 'mSand', 'mGrav', 'slumpIn', 'slumpOut']
-    .forEach(function (id) { var el = $(id); if (el) el.addEventListener('input', render); });
+  $('langBtn').onclick = function () {
+    var p = curPath();
+    S.vals[p.id] = readVals(p);
+    S.lang = S.lang === 'en' ? 'ar' : 'en';
+    localStorage.setItem('cdx-lang', S.lang);
+    // النصوص المتولدة بالـL() بتتحسب من جديد عند الرسم، فبنعيد بناء الكائنات
+    location.reload();
+  };
 
+  window.addEventListener('hashchange', function () {
+    var h = (location.hash || '#heat').slice(1);
+    if (PATHS.filter(function (x) { return x.id === h; }).length && h !== S.path) { S.path = h; render(); }
+  });
+  if (!PATHS.filter(function (x) { return x.id === S.path; }).length) S.path = PATHS[0].id;
   render();
 })();
