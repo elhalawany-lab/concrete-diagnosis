@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.8.3';
+  var APP_VER = 'v0.9.0';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -885,29 +885,49 @@
   function saveLog(a) { try { localStorage.setItem(LOG_KEY, JSON.stringify(a)); } catch (e) {} }
   function sOf(kN, type) { return kN == null ? null : kN * 101.9716 / (AREA[type] || 225); }
   function dmy(x) { if (!x) return '-'; var m = String(x).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(x); }
+  function ageDays(cast, t) {
+    if (!cast || !t) return null;
+    var a = Date.parse(cast + 'T00:00:00'), b = Date.parse(t + 'T00:00:00');
+    if (isNaN(a) || isNaN(b)) return null;
+    return Math.round((b - a) / 86400000);
+  }
   function recCalc(r) {
     var ss = (r.s || []).filter(function (x) { return x != null; });
     var avg = ss.length ? ss.reduce(function (a, b) { return a + b; }, 0) / ss.length : null;
-    return { ss: ss, avg: avg, pct: (avg != null && r.grade) ? avg / r.grade * 100 : null };
+    return { ss: ss, n: ss.length, avg: avg, pct: (avg != null && r.grade) ? avg / r.grade * 100 : null, age: ageDays(r.cast, r.t) };
   }
   function grpKey(r) { return (r.grade || 0) + '|' + (r.el || '-') + '|' + (r.sup || '-'); }
-  function cleanAvg(ss) {
-    /* نفس قاعدة استبعاد الشاذة على كل نتيجة: العينة اللي تنحرف أكتر من ٢٠٪ عن متوسط القلبة بتتشال */
-    if (!ss || !ss.length) return null;
-    var m = ss.reduce(function (a, b) { return a + b; }, 0) / ss.length;
-    var kept = ss.filter(function (x) { return Math.abs(x - m) <= 0.2 * m; });
-    if (!kept.length) return m;
-    return kept.reduce(function (a, b) { return a + b; }, 0) / kept.length;
+  function avgOf(a) { return (a && a.length) ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
+  function exclOutlier(ss) {
+    /* بند ٨-٨: استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪ (فوق بس).
+       نسبة الاستبعاد متعارضة في المصادر المنشورة (٢٠٪ فوق المتوسط في ملخص ECP 203/2025،
+       و٢٥٪ فوق وتحت في ملخص تاني) → المعامل UNVERIFIED وبيتطبقش غير لما المستخدم يشغله. */
+    if (!ss || ss.length < 2) return { ss: ss || [], out: 0 };
+    var m = avgOf(ss);
+    var kept = ss.filter(function (x) { return x <= m * 1.2; });
+    if (!kept.length) return { ss: ss, out: 0 };
+    return { ss: kept, out: ss.length - kept.length };
   }
-  function grpVerdict(list) {
-    /* فرز أولي على ECP ٨-٨ لكل مجموعة (نفس الرتبة والعنصر والمورد) */
+  function grpVerdict(list, useExcl) {
+    /* فرز أولي على بند ٨-٨: كل مجموعة بنفس الرتبة ونفس المورد/المقاول */
     var rows = list.slice().sort(function (a, b) { return (a.t || '') < (b.t || '') ? -1 : 1; });
-    var res = rows.map(function (r) { var c = recCalc(r); return c.ss.length ? cleanAvg(c.ss) : null; }).filter(function (x) { return x != null; });
+    var valid = [], short = 0, ages = [];
+    rows.forEach(function (r) {
+      var c = recCalc(r);
+      if (c.n >= 3) { valid.push(c); if (c.age != null) ages.push(c.age); }
+      else if (c.n > 0) { short++; }
+    });
+    var res = valid.map(function (c) { return useExcl ? avgOf(exclOutlier(c.ss).ss) : c.avg; }).filter(function (x) { return x != null; });
     var g = rows[0] ? rows[0].grade : null;
-    if (!g) return { cls: 'warn', t: L('فرز أولي: مش مكتمل — مفيش رتبة', 'preliminary: incomplete - no grade'), res: null, n: res.length };
+    var base = { n: res.length, short: short, ages: ages, useExcl: !!useExcl };
+    if (!g) return { cls: 'warn', t: L('فرز أولي: مش مكتمل — مفيش رتبة', 'preliminary: incomplete - no grade'), res: null, why: [], short: short, ages: ages };
     if (res.length < 3) {
       var lab = res.length === 1 ? L('نتيجة واحدة', 'one result') : (res.length === 2 ? L('نتيجتين', 'two results') : L('بدون نتائج', 'no results'));
-      return { cls: 'warn', t: L('فرز أولي: مش مكتمل — ناقص سجل (', 'preliminary: incomplete - record missing (') + lab + ')', res: res.length ? res[res.length - 1] : null, n: res.length };
+      base.cls = 'warn';
+      base.t = L('فرز أولي: مش مكتمل — ناقص سجل (', 'preliminary: incomplete - record missing (') + lab + ')';
+      base.res = res.length ? res[res.length - 1] : null;
+      base.why = [];
+      return base;
     }
     var result = res[res.length - 1];
     var prev2 = res.slice(-3, -1);
@@ -921,9 +941,13 @@
     var why = [];
     if (!a1) why.push(L('في نتيجة تحت ٩٠٪ من الرتبة', 'a result is below 90% of the grade'));
     if (!a2) why.push(L('أكتر من ٥٪ من النتائج تحت الرتبة', 'more than 5% of results are below the grade'));
-    if (!bOk) why.push(L('متوسط آخر ٣ أقل من الرتبة', 'last-3 average is below the grade'));
+    if (!bOk) why.push(L('متوسط الاختبار والاختبارين اللي قبله أقل من الرتبة', 'average of the test and the two before it is below the grade'));
     var fail = !a1 || !a2 || !bOk;
-    return { cls: fail ? 'hot' : 'ok', t: fail ? L('فرز أولي: مرفوض', 'preliminary: rejected') : L('فرز أولي: مقبول', 'preliminary: accepted'), why: why, res: result, n: res.length, bAvg: bAvg, pct: pct, g: g, a1: a1, a2: a2, bOk: bOk, minRes: minRes };
+    base.cls = fail ? 'hot' : 'ok';
+    base.t = fail ? L('فرز أولي: مرفوض', 'preliminary: rejected') : L('فرز أولي: مقبول', 'preliminary: accepted');
+    base.why = why; base.res = result; base.bAvg = bAvg; base.pct = pct; base.g = g;
+    base.a1 = a1; base.a2 = a2; base.bOk = bOk; base.minRes = minRes;
+    return base;
   }
   function dlFile(name, text, type) {
     var b = new Blob([text], { type: type });
@@ -978,8 +1002,9 @@
     log.forEach(function (r) {
       var c = recCalc(r);
       var flag = (r.type === 'cyl15' && r.w && r.w[0] && r.w[0] < 9000) ? ' ⚠' : '';
-      h += '<tr><td><b>' + esc(ltr(dmy(r.t))) + '</b><span class="t">' + esc(L('صب ', 'cast ') + ltr(dmy(r.cast))) + '</span></td>'
-        + '<td style="white-space:nowrap">' + esc(TYPELAB[r.type] || r.type) + '<span class="t" style="white-space:normal;display:block;font-weight:400;font-size:10.5px;color:#6b7076">' + esc(L('رتبة ', 'grade ') + f(r.grade, 0)) + (r.el ? '<br>' + esc(r.el) : '') + (r.sup ? '<br>' + esc(r.sup) : '') + '</span></td>'
+      var ageTxt = c.age == null ? '' : L('عمر ', 'age ') + f(c.age, 0) + L(' يوم', ' d') + (c.age === 28 ? '' : ' ⚠');
+      h += '<tr><td><b>' + esc(ltr(dmy(r.t))) + '</b><span class="t">' + esc(L('صب ', 'cast ') + ltr(dmy(r.cast))) + (ageTxt ? '<br>' + esc(ageTxt) : '') + '</span></td>'
+        + '<td style="white-space:nowrap">' + esc(TYPELAB[r.type] || r.type) + '<span class="t" style="white-space:normal;display:block;font-weight:400;font-size:10.5px;color:#6b7076">' + esc(L('رتبة ', 'grade ') + f(r.grade, 0)) + (r.el ? '<br>' + esc(r.el) : '') + (r.sup ? '<br>' + esc(r.sup) : '') + (c.n < 3 ? '<br>⚠ ' + esc(L('أقل من ٣ مكعبات', 'fewer than 3 cubes')) : '') + '</span></td>'
         + '<td class="v">' + (c.avg == null ? '-' : f(c.avg, 1)) + '<span class="t">' + (c.pct == null ? '' : f(c.pct, 1) + L('٪ من المطلوب', '% of required')) + flag + '</span></td>'
         + '<td class="tagcell"><button class="tab" style="padding:4px 7px;font-size:11px" data-edit="' + esc(r.id) + '" type="button">' + esc(L('تعديل', 'edit')) + '</button> <button class="tab" data-del="' + esc(r.id) + '" type="button" style="padding:4px 7px;font-size:11px">' + esc(L('حذف', 'del')) + '</button></td></tr>';
     });
@@ -987,12 +1012,23 @@
 
     var groups = {};
     log.forEach(function (r) { var k = grpKey(r); (groups[k] = groups[k] || []).push(r); });
-    h += '<section class="card"><h2>' + esc(L('فرز أولي — مش حكم نهائي (ECP ٨-٨)', 'Preliminary sort - not a final verdict (ECP 8-8)')) + '</h2>';
+    var useExcl = false;
+    try { useExcl = localStorage.getItem('cdx-out') === '1'; } catch (e) {}
+    h += '<section class="card"><h2>' + esc(L('فرز أولي — مش حكم نهائي (ECP ٨-٨)', 'Preliminary sort - not a final verdict (ECP 8-8)')) + '</h2>'
+      + '<div class="note">' + esc(L('المعايير من ملخصات منشورة لبند ٨-٨ في ECP 203 — مش من نص الكود: نتيجة الاختبار = متوسط ٣ مكعبات على الأقل من نفس القلبة؛ مفيش نتيجة أقل من ٩٠٪ من الرتبة؛ النتائج اللي تحت الرتبة ما تزيدش عن ٥٪؛ متوسط الاختبار والاختبارين اللي قبله (نفس الرتبة ونفس المورد) ما يقلش عن الرتبة. راجعها على النسخة المطبوعة قبل أي قرار.',
+        'The criteria come from published summaries of ECP 203 clause 8-8, not from the code text: a test result is the average of at least 3 cubes from the same batch; no result below 90% of the grade; results below the grade must not exceed 5%; the average of the test and the two before it (same grade, same supplier) must not be below the grade. Check them against the printed code before any decision.')) + '</div>'
+      + '<div class="note"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lg_out"' + (useExcl ? ' checked' : '') + '> <span>' + esc(L('استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪', 'Exclude a cube more than 20% above the batch average')) + '</span></label> <span class="pill grey">UNVERIFIED</span> '
+      + '<span class="t">' + esc(L('نسبة الاستبعاد نفسها متعارضة في المصادر: ٢٠٪ فوق المتوسط في ملخص، و٢٥٪ فوق وتحت في ملخص تاني. مطفية افتراضيًا.', 'The exclusion percentage itself is disputed: 20% above the average in one summary, 25% above or below in another. Off by default.')) + '</span></div>';
     Object.keys(groups).forEach(function (k) {
-      var list = groups[k], v = grpVerdict(list), g = list[0].grade;
+      var list = groups[k], v = grpVerdict(list, useExcl), g = list[0].grade;
       h += '<div class="note"><b>' + esc(L('مجموعة رتبة ', 'grade group ') + f(g, 0) + L(' — ', ' - ') + (list[0].el || L('بدون عنصر', 'no element')) + (list[0].sup ? L(' · مورد: ', ' · supplier: ') + list[0].sup : '')) + '</b> · ' + esc(L('عدد النتائج ', 'results ') + f(v.n, 0)) + '<br>'
         + '<span class="pill ' + (v.cls === 'hot' ? 'red' : (v.cls === 'ok' ? 'green' : 'grey')) + '">' + esc(v.t) + '</span>';
       if (v.why && v.why.length) h += '<div class="t" style="color:#a12626">' + esc(v.why.join(' · ')) + '</div>';
+      if (v.short) h += '<div class="t" style="color:#a12626">' + esc(L('فيه ', 'there are ') + f(v.short, 0) + L(' نتيجة أقل من ٣ مكعبات — مش محسوبة كسجل كامل.', ' result(s) with fewer than 3 cubes - not counted as a full record.')) + '</div>';
+      if (v.ages && v.ages.length) {
+        var odd = v.ages.filter(function (a) { return a !== 28; });
+        if (odd.length) h += '<div class="t">' + esc(L('فيه نتائج عمرها مش ٢٨ يوم (', 'some results are not at 28 days (') + odd.join('، ') + L(' يوم) — القبول لعمر ٢٨ يوم.', ' days) - acceptance is for 28 days.')) + '</div>';
+      }
       if (v.n >= 3) h += '<div class="t">' + esc(L('أقل نتيجة ', 'lowest result ') + f(v.minRes, 1) + L(' · النتيجة الأخيرة ', ' · latest result ') + f(v.res, 1) + L(' · نسبة تحت الرتبة ', ' · below grade ') + f(v.pct, 1) + L('٪ · متوسط آخر ٣ ', '% · last-3 avg ') + f(v.bAvg, 1)) + '</div>';
       h += '</div>';
     });
@@ -1003,6 +1039,8 @@
     $('out').innerHTML = h;
     var editing = null;
     function refresh() { renderLog(); }
+    var ob = $('lg_out');
+    if (ob) ob.onchange = function () { try { localStorage.setItem('cdx-out', ob.checked ? '1' : '0'); } catch (e) {} renderLog(); };
     $('lg_save').onclick = function () {
       var r = {
         id: editing || ('r' + Date.now()),
@@ -1082,6 +1120,7 @@
       + '<tr><th>' + L('معامل ٧ ← ٢٨ يوم', '7 -> 28 day factor') + '</th><td class="v">' + L('١٫٤٢ من ACI 209R-92 جدول ٢٫٢٫١: f(t) = t/(a + b·t) بمعالجة مية، Type I (a = 4.0، b = 0.85) ← f28 = f7 × 1.42. النطاق ١٫٢٥–١٫٤٢ بيغطي Type III (a = 2.3، b = 0.92) من نفس الجدول. المصدر: ACI 209R-92 عبر توثيق WSDOT PGSuper (Time-Dependent Material Models).', '1.42 from ACI 209R-92 Table 2.2.1: f(t) = t/(a + b*t) for moist curing, Type I (a = 4.0, b = 0.85) -> f28 = f7 x 1.42. The 1.25-1.42 range covers Type III (a = 2.3, b = 0.92) from the same table. Source: ACI 209R-92 via WSDOT PGSuper documentation (Time-Dependent Material Models).') + '</td></tr>'
       + '<tr><th>UNVERIFIED</th><td class="v">' + L('قيمة من مواصفتك أو نشرة منتج، لسه مش متأكدة من مصدر رسمي عندنا.', 'a value from your specification or a product sheet, not yet confirmed against an official source here.') + '</td></tr>'
       + '</tbody></table></div>'
+      + '<div class="note">' + L('معايير قبول المقاومة (بند ٨-٨) مأخوذة من ملخصات منشورة، مش من نص الكود: handsaxyz.com/2026/03/2025_9.html (ECP 203/2025، الفقرة ٨-٨) وlinkedin.com/pulse/evaluation-acceptance-criteria-compressive-strength-test-bahaa-salman (ECP، ٩٠٪ و٥٪ ومتوسط الاختبار والاختبارين السابقين). نسبة استبعاد المكعب الشاذ متعارضة بينهم (٢٠٪ فوق / ٢٥٪ فوق وتحت) ومعلّمة UNVERIFIED.', 'The strength acceptance criteria (clause 8-8) come from published summaries, not the code text: handsaxyz.com/2026/03/2025_9.html (ECP 203/2025, clause 8-8) and linkedin.com/pulse/evaluation-acceptance-criteria-compressive-strength-test-bahaa-salman (ECP: 90%, 5%, and the average of the test with the two before it). The outlier exclusion percentage conflicts between them (20% above / 25% both ways) and is marked UNVERIFIED.') + '</div>'
       + '<div class="note">' + L('نص بنود الكود مش محمّل: بنسمّي القسم والموضوع ومش بننقل نص البند. قيم ECP 203 بتتدخل بإيدك ومعلّمة UNVERIFIED لحد ما الكود يتحمل، وأي فرق بين ACI وECP بيتقال صريح في المسار.', 'Code clause text is not loaded: we name the section and topic and do not quote the clause. ECP 203 values are entered by you and marked UNVERIFIED until the code is loaded, and any ACI-vs-ECP difference is stated explicitly in the path.') + '</div>'
       + '<div class="note">' + L('فك الشدة: مفيش ساعات فك ولا درجة — الفك قرار مقاومة، وأي علامة خطر بتوقف العمل لحد ما المهندس الإنشائي المسؤول يبص.', 'Stripping: no stripping hours and no score - it is a strength decision, and any danger sign stops work until the responsible structural engineer looks.') + '</div>';
   }
@@ -1095,7 +1134,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٨٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٩٫٠ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
