@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MDiRa — تشخيص مشاكل الخرسانة</title>
+<meta name="theme-color" content="#0E2437">
+<meta name="description" content="تشخيص مشاكل الخرسانة — ستة مسارات: الحرارة، الانفصال، المياه والإضافات، الشك، المقاومة، فك الشدة">
+<link rel="icon" type="image/svg+xml" href="/concrete-diagnosis/icon.svg">
+<link rel="apple-touch-icon" href="/concrete-diagnosis/icon-192.png">
+<link rel="stylesheet" href="/concrete-diagnosis/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <span class="mark" id="brandMark">M</span>
+      <div>
+        <b id="appName">MDiRa</b>
+        <small id="appSub">ستة مسارات + تقدير ٢٨ يوم</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="ver" id="verBtn" type="button" title="فحص التحديث">↻ v0.9.1</button>
+      <button class="lang" id="langBtn" type="button">EN</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+
+<main>
+  <section id="intro" class="card intro"></section>
+  <section id="form"></section>
+  <section id="out" class="out"></section>
+  <section id="refs" class="card refs"></section>
+</main>
+
+<footer class="foot" id="foot"></footer>
+<script>
+/* نسخة اختصار: من غير مانيفست. الـSW الحقيقي بيتسجل من جذر التطبيق عشان يغطي الصفحة دي */
+(function () {
+  var c = navigator.serviceWorker; if (!c) return;
+  var orig = c.register.bind(c);
+  c.register = function () { return orig("/concrete-diagnosis/sw.js", { scope: "/concrete-diagnosis/" }); };
+})();
+</script>
+<script src="/concrete-diagnosis/app.js"></script>
+</body>
+</html>
