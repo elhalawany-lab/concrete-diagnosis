@@ -1,12 +1,16 @@
 /* تشخيص مشاكل الخرسانة — service worker
    app shell مخزّن للعمل أوفلاين. غيّر رقم CACHE مع كل نشرة عشان التحديث يظهر. */
-const CACHE = 'cdx-v0.9.0';
+const CACHE = 'cdx-v0.9.1';
+const PREFIX = 'cdx-'; // بيمسح كاشاته هو بس — مش كاش تطبيقات تانية على نفس الدومين
 const ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
-  'manifest.webmanifest'
+  'manifest.webmanifest',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-512-maskable.png'
 ];
 
 self.addEventListener('install', function (e) {
@@ -30,7 +34,7 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys()
       .then(function (keys) {
-        return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+        return Promise.all(keys.filter(function (k) { return k.indexOf(PREFIX) === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
       })
       .then(function () { return self.clients.claim(); })
   );
@@ -50,7 +54,9 @@ self.addEventListener('fetch', function (e) {
         caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
         return res;
       }).catch(function () {
-        return caches.match('index.html');
+        return caches.match('index.html').then(function (r) {
+          return r || new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MDiRa</title><body style="font-family:system-ui,sans-serif;padding:24px;line-height:1.7"><h3>مفيش اتصال</h3><p>افتح التطبيق مرة والنت شغال عشان ملفاته تتخزن.</p></body></html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        });
       });
     })
   );
