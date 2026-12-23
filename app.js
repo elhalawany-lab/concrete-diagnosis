@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.9.2';
+  var APP_VER = 'v0.9.3';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -1145,7 +1145,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٩٫٢ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٩٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
