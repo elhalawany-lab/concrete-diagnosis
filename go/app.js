@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.9.3';
+  var APP_VER = 'v0.9.4';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -843,6 +843,194 @@
     return h + '</section>';
   }
 
+  /* ---------- الإجراء ----------
+     بلوك «الإجراء» بيظهر مع النتيجة: ٣–٥ خطوات مرقمة، سطر لكل خطوة.
+     عرض بس — مفيش أي حساب جديد هنا: الخطوات مبنية على نفس المصادر اللي
+     المسار بيستخدمها (ACI/ASTM/ECP) وعلى نصوص التشخيص اللي فوق.
+     أي خطوة فيها اجتهاد هندسي مش مسنود على بند، جانبها «راجع مع الاستشاري». */
+  var CONSULT = L('راجع مع الاستشاري', 'check with the consultant');
+  var ACTIONS = {
+    heat: {
+      hot: {
+        flag: true,
+        steps: [
+          L('وقّف صب العنصر ده لحد ما حرارة الخرسانة تنزل تحت 35 °م — الحكم للمقاس بالترمومتر مش للمحسوب.', 'Stop placing on this member until the concrete temperature is below 35 °C - the thermometer reading governs, not the calculated value.'),
+          L('قرار الاستشاري: متقبلش الشحنة اللي حرارتها فوق 35 °م، وبلّغ المحطة ترجعها أو تستبدلها (' + CONSULT + ').', 'Consultant decision: do not accept a load above 35 °C; tell the plant to take it back or replace it (' + CONSULT + ').'),
+          L('برّد الخلطة في المحطة: تلج أو مية مبردة، ورش الركام قبل الخلط (ACI 305R ملحق ب).', 'Cool the mix at the plant: ice or chilled water, and wet the aggregate before mixing (ACI 305R Appendix B).'),
+          L('قصّر النقل وغطّي البراميل، وجدول الصب في أبرد وقت من اليوم.', 'Shorten the haul, cover the drums, and schedule the pour for the coolest part of the day.'),
+          L('لو السطح لسه مكشوف، رش مية ضبابي أو غطّيه فورًا — الحرارة دي معناها شقوق لدنة.', 'If the surface is still exposed, fog-spray or cover it at once - at this temperature plastic cracks are likely.')
+        ]
+      },
+      warn: {
+        steps: [
+          L('رش مية ضبابي على السطح فور التشطيب — متسيبش السطح ينشف في الهوا.', 'Fog-spray the surface right after finishing - do not let it dry in the air.'),
+          L('غطّي السطح بمعالج تبخير أو مشمع بعد التشطيب مباشرة.', 'Cover the surface with an evaporation retarder or sheeting right after finishing.'),
+          L('اعمل حاجز شمس ورياح على العنصر، وقلّل الزمن بين الخلط والتشطيب.', 'Shade the member, break the wind, and cut the time between mixing and finishing.'),
+          L('راقب السطح أول ساعة: شبكة شقوق غير منتظمة = وقّف وغطّي فورًا.', 'Watch the surface for the first hour: an irregular crack network means stop and cover at once.')
+        ]
+      },
+      ok: {
+        steps: [
+          L('سجّل حرارة الخرسانة وحرارة الجو قبل الصب — الرقم اللي يحكم هو المقاس.', 'Record concrete and air temperature before placing - the measured value governs.'),
+          L('غطّي البراميل أثناء النقل، وقصّر زمن النقل.', 'Cover the drums during the haul and keep the haul short.'),
+          L('رش مية ضبابي أول ما يبدأ السطح ينشف، خصوصًا لو الرياح زادت.', 'Fog-spray as soon as the surface starts to dry, especially if the wind picks up.'),
+          L('خلّي معالج التبخير والتغطية في الموقع قبل ما الصب يبدأ.', 'Have the evaporation retarder and covers on site before the pour starts.')
+        ]
+      }
+    },
+    segregation: {
+      hot: {
+        flag: true,
+        steps: [
+          L('وقّف صب العنصر ده لحد ما تشوف شحنة متماسكة.', 'Stop placing on this member until you see a cohesive load.'),
+          L('لو الهبوط انهيار كامل: ارفض الشحنة وبلّغ المحطة — الخلطة مش متماسكة (ASTM C143).', 'If the slump is a full collapse, reject the load and tell the plant - the mix lacks cohesion (ASTM C143).'),
+          L('لو فيه طبقة مية واضحة: أجّل التشطيب لحد ما النزف يوقف، ومتزوّدش مية.', 'If there is a visible water layer, delay finishing until bleeding stops and add no water.'),
+          L('اطلب تعديل نسبة الرمل أو الركام الخشن في الخلطة الجاية (ACI 211.1 فصل ٦).', 'Have the sand or coarse aggregate proportion adjusted in the next batch (ACI 211.1 Chapter 6).'),
+          L('الشحنة دي في عنصر إنشائي: قرار قبولها للاستشاري (' + CONSULT + ').', 'This load in a structural member: acceptance is the consultant decision (' + CONSULT + ').')
+        ]
+      },
+      warn: {
+        steps: [
+          L('زوّد نسبة الرمل شوية أو قلّل الركام الخشن في تصميم الخلطة (ACI 211.1 فصل ٦).', 'Raise the sand ratio a little or reduce coarse aggregate in the mix design (ACI 211.1 Chapter 6).'),
+          L('راجع جرعة الملدن ومحتوى العجينة قبل الشحنة الجاية.', 'Review the water reducer dose and paste content before the next load.'),
+          L('فرّغ على مراحل بمضخة أو مزلقان، مش صب من ارتفاع في تسليح كثيف.', 'Discharge in stages by pump or chute, not from a height into congested reinforcement.'),
+          L('راقب النزف بعد الصب، وأجّل التشطيب لو ظهرت طبقة مية.', 'Watch for bleeding after placing and delay finishing if a water layer appears.')
+        ]
+      },
+      ok: {
+        steps: [
+          L('اتأكد إن الهبوط نوعه حقيقي عند الاستلام، مش قص ولا انهيار (ASTM C143).', 'Confirm the slump is true at delivery, not shear or collapse (ASTM C143).'),
+          L('راجع وزن الرمل في تذكرة الخلط مطابق لتصميمك.', 'Check the sand weight on the batch ticket matches your design.'),
+          L('فرّغ بمضخة أو مزلقان على مراحل، خصوصًا في التسليح الكثيف (ASCC PS#17).', 'Discharge by pump or chute in stages, especially into congested reinforcement (ASCC PS#17).'),
+          L('بص على أول متر في الصب: ركام بيتجمع لوحده = بلّغ المحطة.', 'Watch the first metre of the pour: aggregate collecting on its own means call the plant.')
+        ]
+      }
+    },
+    water: {
+      hot: {
+        flag: true,
+        steps: [
+          L('وقّف أي إضافة مية في الموقع من دلوقتي، ومتسمحش بإضافة على العربية.', 'Stop all site water additions now and allow none on the truck.'),
+          L('سجّل كمية المية المضافة ووقتها على تذكرة الخلطة قبل ما العربية تتحرك.', 'Record the water added and its time on the batch ticket before the truck leaves.'),
+          L('اطلب شحنة جديدة بالملدن بدل المية — نفس الهبوط من غير مية زيادة.', 'Order a fresh load adjusted with water reducer instead of water - same slump, no extra water.'),
+          L('الشحنة اللي م/أ بتاعها فوق حد فئة التعرض: قرار استخدامها للاستشاري (' + CONSULT + ').', 'A load whose w/cm is above the exposure class limit: the consultant decides whether it is used (' + CONSULT + ').'),
+          L('راجع تصميم الخلطة على فئة التعرض قبل الشحنة الجاية (ACI 318-19 جدول 19.3.2.1).', 'Review the mix design against the exposure class before the next load (ACI 318-19 Table 19.3.2.1).')
+        ]
+      },
+      warn: {
+        flag: true,
+        steps: [
+          L('لو الهبوط ناقص، اضبط بالملدن مش بالمية (ASTM C94 §12.7).', 'If slump is short, adjust with water reducer, not water (ASTM C94 12.7).'),
+          L('لو لسه فيه إضافة: مرة واحدة بس، وكلها خلال ١٥ دقيقة من أول إضافة، ومن غير تجاوز مية الخلطة.', 'If water is still added: once only, all within 15 minutes of the first addition, without exceeding the mix water content.'),
+          L('لو الجرعة فوق حد الشركة المصنعة، ارجع للجرعة الموصى بها وراجع زمن الشك بـ C403.', 'If the dose is above the manufacturer maximum, return to the recommended dose and check setting time by C403.'),
+          L('لو الزمن من الخلط عدّى المدة المتفق عليها، القرار للمهندس المسؤول حسب التذكرة (' + CONSULT + ').', 'If the time since batching is past the agreed limit, the responsible engineer decides per the ticket (' + CONSULT + ').'),
+          L('سجّل الكمية والوقت والسبب على التذكرة، وبلّغ المحطة.', 'Record amount, time and reason on the ticket, and tell the plant.')
+        ]
+      },
+      ok: {
+        steps: [
+          L('قيس الهبوط عند الاستلام وقارنه بالمطلوب مع تفاوت ASTM C94 §7.1.2.', 'Measure slump at delivery against the specified value and the ASTM C94 7.1.2 tolerance.'),
+          L('امنع أي إضافة مية بعد ١٥ دقيقة من أول إضافة (ASTM C94 §12.7).', 'Allow no water addition more than 15 minutes after the first (ASTM C94 12.7).'),
+          L('راجع التذكرة: (مية التصميم + المضافة) ÷ الأسمنت = م/أ الفعلية.', 'Check the ticket: (design water + added) / cement = actual w/cm.'),
+          L('اتأكد إن الجرعة داخل حد الشركة المصنعة قبل الصب.', 'Confirm the admixture dose is within the manufacturer maximum before placing.')
+        ]
+      }
+    },
+    setting: {
+      hot: {
+        flag: true,
+        steps: [
+          L('وقّف التشطيب وفك الشدة على العنصر ده لحد ما الشك يبدأ.', 'Stop finishing and formwork removal on this member until set begins.'),
+          L('راجع جرعة المؤخر Type G في تذكرة الخلط ونشرة المنتج.', 'Check the Type G retarder dose on the batch ticket and product sheet.'),
+          L('لو الشك متأخر جدًا، قرار فك الشدة للاستشاري (' + CONSULT + ').', 'If set is very late, formwork removal is the consultant decision (' + CONSULT + ').'),
+          L('قيس زمن الشك بـ ASTM C403 لو المعمل يقدر؛ لو لأ سجّل الملاحظة والزمن.', 'Measure setting time by ASTM C403 if the lab can; if not, record the observation and the time.'),
+          L('امنع أي حمل أو تشغيل على العنصر لحد ما المقاومة تكفي للفك.', 'Keep all load and traffic off the member until strength is enough for stripping.')
+        ]
+      },
+      warn: {
+        steps: [
+          L('لو الجو أو حرارة الخرسانة تحت الحد: دفّي المية والمكونات، واعزل القوالب وغطّي السطح — من غير ما الخرسانة تعدّي 32 °م (ACI 306R).', 'If air or concrete temperature is below the limit, heat the water and materials, insulate the forms and cover the surface - without taking the concrete above 32 °C (ACI 306R).'),
+          L('لو الشك سريع والحرارة عالية: برّد الخلطة بتلج أو مية مبردة، وقصّر النقل.', 'If set is rapid and temperature high, cool the mix with ice or chilled water and shorten the haul.'),
+          L('متفكش العزل ولا الشدة مرة واحدة — نزّل الحرارة تدريجي.', 'Do not strip insulation or forms all at once - reduce the temperature gradually.'),
+          L('اتأكد إن الخرسانة محمية لحد ما توصل 3.5 ميجاباسكال (ACI 306R §3.2).', 'Confirm the concrete is protected until it reaches 3.5 MPa (ACI 306R 3.2).'),
+          L('سجّل أقل حرارة جو متوقعة خلال فترة الحماية قبل ما تسيب الموقع.', 'Record the lowest air temperature expected during protection before you leave site.')
+        ]
+      },
+      ok: {
+        flag: true,
+        steps: [
+          L('سجّل حرارة الخرسانة عند الصب وحرارة الجو المتوقعة خلال فترة الحماية.', 'Record concrete temperature at placing and the air temperature expected during protection.'),
+          L('غطّي العنصر بعد التشطيب، وامنع فقد الرطوبة.', 'Cover the member after finishing and prevent moisture loss.'),
+          L('راقب الشك بالملاحظة: شك سريع أو متأخر غير المتوقع = سجّل وقيس.', 'Watch the set: an unexpected rapid or slow set means record it and measure.'),
+          L('متفكش الشدة على العمر لوحده — الفك قرار مقاومة (' + CONSULT + ').', 'Do not strip on age alone - stripping is a strength decision (' + CONSULT + ').')
+        ]
+      }
+    },
+    strength: {
+      hot: {
+        flag: true,
+        steps: [
+          L('راجع العينات والاختبار قبل أي قرار: معايرة الماكينة، معدل التحميل، المعالجة، نقل العينات.', 'Check the specimens and the test before any decision: machine calibration, loading rate, curing, transport.'),
+          L('خد ٣ قلوب من العنصر واختبرهم (ECP 203 بند ٨-١٣ أو ACI 318-19 §26.12.6.1).', 'Take three cores from the member and test them (ECP 203 clause 8-13 or ACI 318-19 26.12.6.1).'),
+          L('قارن القلوب بحد الكود اللي اخترته: ECP متوسط ≥ ٧٥٪ ومفيش قلب < ٦٥٪؛ ACI متوسط ≥ ٨٥٪ ومفيش قلب < ٧٥٪.', 'Compare the cores with the limit of the code you selected: ECP average at least 75% with none below 65%; ACI average at least 85% with none below 75%.'),
+          L('أي تدعيم أو تعديل إنشائي قرار المصمم مش البرنامج (' + CONSULT + ').', 'Any strengthening or structural remedy is the designer decision, not the app (' + CONSULT + ').'),
+          L('سجّل النتيجة والقلوب في السجل، وبلّغ المصمم بالورق.', 'Record the result and cores in the log and notify the designer in writing.')
+        ]
+      },
+      warn: {
+        steps: [
+          L('كمّل سجل النتائج السابقة — آخر نتيجتين على الأقل لنفس الرتبة ونفس المورد.', 'Complete the previous results record - at least the last two for the same grade and supplier.'),
+          L('اتأكد إن ٣ مكعبات من نفس القلبة موجودة، وإن العمر عند الاختبار ٢٨ يوم.', 'Confirm three cubes from the same batch are there and the test age is 28 days.'),
+          L('راجع المعالجة ونقل العينات لو أي رقم مش منطقي.', 'Check curing and specimen transport if any number looks off.'),
+          L('متاخدش قرار قبول أو رفض على بيانات ناقصة — كمّل السجل الأول.', 'Do not accept or reject on incomplete data - finish the record first.')
+        ]
+      },
+      ok: {
+        steps: [
+          L('سجّل النتيجة والنتيجتين اللي قبلها — القبول على السلسلة مش على نتيجة واحدة.', 'Log the result with the two before it - acceptance runs on the series, not one result.'),
+          L('حافظ على نفس الرتبة ونفس المورد في السجل، ومتخلطش مصادر.', 'Keep the same grade and supplier in the record and do not mix sources.'),
+          L('اتأكد من عدد المكعبات: ٦ لكل ١٠٠ م³ + ٦ لكل ١٠٠ زيادة، وكل يوم صب.', 'Confirm the cube count: 6 per 100 m3 plus 6 per extra 100, and every pour day.'),
+          L('راقب المعالجة — صب من غير معالجة مسجّلة سبب مباشر لمقاومة أقل.', 'Watch curing - a pour with no recorded curing is a direct cause of lower strength.')
+        ]
+      }
+    },
+    strip: {
+      hot: {
+        flag: true,
+        steps: [
+          L('وقّف العمل في المنطقة، وأبعد الناس عن العنصر فورًا.', 'Stop work in the area and keep people away from the member at once.'),
+          L('متدعّمش العنصر بنفسك ومتحاولش تصلّحه — سيب الدعامات زي ما هي.', 'Do not shore or repair the member yourself - leave the props as they are.'),
+          L('بلّغ المهندس الإنشائي المسؤول حالًا، وصوّر العلامة (ترخيم/شقوق/صوت) وسجّلها.', 'Tell the responsible structural engineer now, and photograph and record the sign (deflection, cracks, noise).'),
+          L('مترجعش للفك غير بقرار مكتوب من المهندس (' + CONSULT + ').', 'Do not resume stripping without a written decision from the engineer (' + CONSULT + ').'),
+          L('لو الدعامات اتفكت، رجّعها أو دعم العنصر زي ما المهندس يوجّه (' + CONSULT + ').', 'If the props were removed, reinstate them or shore the member as the engineer directs (' + CONSULT + ').')
+        ]
+      },
+      warn: {
+        flag: true,
+        steps: [
+          L('متفكش الشدة على العمر لوحده — العمر مش دليل مقاومة.', 'Do not strip on age alone - age is not evidence of strength.'),
+          L('اطلب مقاومة مقاسة للعنصر (C39 أو اختبار في الموقع) قبل أي فك.', 'Get a measured strength for the member (C39 or an in-place test) before any stripping.'),
+          L('خد المقاومة المطلوبة للفك من المصمم مكتوبة، مش تقدير من الموقع.', 'Get the required stripping strength from the designer in writing, not a site estimate.'),
+          L('لو المقاسة ≥ المطلوبة، القرار برضه للمهندس الإنشائي المسؤول (' + CONSULT + ').', 'Even when the measured value is at or above the required one, the responsible structural engineer decides (' + CONSULT + ').'),
+          L('سجّل المقاسة والمطلوبة في التذكرة قبل الفك.', 'Record the measured and required values on the ticket before stripping.')
+        ]
+      }
+    }
+  };
+
+  function actBlock(cls, a) {
+    if (!a || !a.steps || !a.steps.length) return '';
+    var lvl = cls === 'hot' ? 'hot' : (cls === 'warn' ? 'warn' : 'ok');
+    var tag = lvl === 'hot' ? L('إسعافي — نفّذه فورًا', 'emergency - do this now')
+      : lvl === 'warn' ? L('تصحيحي — قبل ما تكمّل', 'corrective - before you continue')
+        : L('وقائي — على الشغل الجاي', 'preventive - for the next pour');
+    return '<div class="act ' + lvl + '">'
+      + '<h4>' + esc(L('الإجراء', 'Action')) + ' <span class="hint">' + esc(tag) + '</span></h4>'
+      + '<ol>' + a.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>'
+      + (a.flag ? '<div class="act-note">' + esc(L('أي خطوة جانبها «راجع مع الاستشاري» اجتهاد هندسي مش مسنود على بند في الكود — قرارها للاستشاري.', 'A step marked "check with the consultant" is engineering judgement, not backed by a code clause - the consultant decides it.')) + '</div>' : '')
+      + '</div>';
+  }
+
   function drawOut(p) {
     var v = readVals(p), r;
     var missing = (p.essentials || []).filter(function (k) { return v[k] == null; });
@@ -857,6 +1045,8 @@
     if (!r) { $('out').innerHTML = ''; return; }
     var h = '<div class="verdict ' + r.verdict.cls + '"><h3>' + esc(r.verdict.title) + '</h3><div class="pills">'
       + (r.pills || []).map(function (x) { return pill(x.t, x.c); }).join('') + '</div></div>';
+
+    h += actBlock(r.verdict.cls, ACTIONS[p.id] && ACTIONS[p.id][r.verdict.cls]);
 
     h += '<div class="kpis">' + r.kpis.map(function (k) {
       return '<div class="kpi"><div class="big' + (k.tone === 'grey' ? ' grey' : '') + '">' + esc(k.big) + '</div><small>' + esc(k.label) + '</small></div>';
@@ -1145,7 +1335,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٩٫٣ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.8 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٩٫٤ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.9.4 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
