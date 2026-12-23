@@ -67,6 +67,19 @@ input:focus,select:focus{outline:2px solid #f0dfc4;border-color:#dcc8a6;backgrou
 .diag ul{margin:0;padding-inline-start:18px}
 .diag li{font-size:13.5px;margin-bottom:3px}
 .src{display:inline-block;margin-top:11px;font-size:11px;color:var(--mut);background:#f7f5f1;border:1px solid var(--line);border-radius:9px;padding:4px 9px}
+/* ---------- action block ---------- */
+.act{background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;margin-bottom:12px;border-inline-start:5px solid var(--line)}
+.act.hot{border-inline-start-color:var(--red);background:#fffafa}
+.act.warn{border-inline-start-color:var(--gold);background:#fffdf6}
+.act.ok{border-inline-start-color:var(--green);background:#fafdfb}
+.act h4{margin:0 0 10px;font-size:15.5px;font-weight:800}
+.act h4 .hint{font-weight:600}
+.act ol{margin:0;padding-inline-start:22px;list-style-type:arabic-indic}
+html[lang="en"] .act ol{list-style-type:decimal}
+.act li{font-size:13.8px;line-height:1.6;margin-bottom:6px}
+.act li::marker{color:var(--mut);font-weight:800}
+.act.hot li::marker{color:var(--red)}
+.act-note{margin-top:10px;font-size:11.5px;color:var(--mut);background:#f7f5f1;border:1px solid var(--line);border-radius:9px;padding:7px 10px}
 /* ---------- table ---------- */
 .tbl{background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:4px 16px;margin-bottom:12px}
 table{width:100%;border-collapse:collapse}
