@@ -1,6 +1,6 @@
 /* تشخيص مشاكل الخرسانة — service worker
    app shell مخزّن للعمل أوفلاين. غيّر رقم CACHE مع كل نشرة عشان التحديث يظهر. */
-const CACHE = 'cdx-v0.9.3';
+const CACHE = 'cdx-v0.9.4';
 const PREFIX = 'cdx-'; // بيمسح كاشاته هو بس — مش كاش تطبيقات تانية على نفس الدومين
 const ASSETS = [
   './',
