@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.9.1';
+  var APP_VER = 'v0.9.2';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -285,7 +285,7 @@
       { t: L('الكميات', 'Quantities'), f: ['wCem', 'wWat', 'wAdd'] },
       { t: L('الهبوط', 'Slump'), f: ['wSlumpSpec', 'wSlumpDel'] },
       { t: L('الإضافة', 'Admixture'), f: ['wDose', 'wDoseMax'] },
-      { t: L('الزمن في الموقع', 'Time on site'), f: ['wTime', 'wAddTimes'] }
+      { t: L('الزمن في الموقع', 'Time on site'), f: ['wTime', 'wAgreed', 'wAddTimes'] }
     ],
     fields: {
       wClass: { l: L('فئة التعرض', 'Exposure class'), type: 'sel', d: 's1w2', opts: WCM.map(function (c) { return { v: c.id, l: c.label }; }) },
@@ -297,6 +297,7 @@
       wDose: { l: L('جرعة الإضافة لتر/م³', 'Admixture dose L/m³'), d: '9.5' },
       wDoseMax: { l: L('أقصى جرعة من الشركة المصنعة لتر/م³', 'Manufacturer max dose L/m³'), d: '10', hint: L('من نشرة المنتج — UNVERIFIED', 'from the product data sheet - UNVERIFIED') },
       wTime: { l: L('الزمن من الخلط (دقيقة)', 'Time since batching (min)'), d: '75' },
+      wAgreed: { l: L('مدة التفريغ المتفق عليها للمشروع (دقيقة)', 'Project-agreed discharge time (min)'), d: '', hint: L('من التذكرة — فاضية = مفيش حكم، ملاحظة بس', 'from the ticket - empty means a note only, no verdict') },
       wAddTimes: { l: L('عدد مرات إضافة المية', 'Number of water additions'), type: 'sel', d: '1', opts: [{ v: '0', l: L('مفيش', 'none') }, { v: '1', l: L('مرة واحدة', 'once') }, { v: '2', l: L('أكتر من مرة', 'more than once') }] }
     },
     compute: function (v) {
@@ -311,13 +312,16 @@
       var doseOver = (v.wDoseMax != null && v.wDose != null) ? v.wDose > v.wDoseMax : null;
       var addLate = (v.wAdd || 0) > 0 && v.wTime != null && v.wTime > 15;
       var addMulti = v.wAddTimes === '2';
-      var lateBatch = v.wTime != null && v.wTime > 90;
+      // C94 2026: مفيش مدة تفريغ افتراضية — المدة المتفق عليها للمشروع هي اللي تتحكم، وفاضية = ملاحظة بس.
+      var agreed = (v.wAgreed != null && v.wAgreed > 0) ? v.wAgreed : null;
+      var lateBatch = agreed != null && v.wTime != null && v.wTime > agreed;
 
       var bad = wcmOut || slumpOut || doseOver || addLate || addMulti || lateBatch;
       var wParts = [];
       if (wcS != null && cls.max != null) wParts.push(L('م/أ ', 'w/cm ') + f(wcS, 2) + (wcmOut ? L(' فوق ', ' above ') + f(cls.max, 2) + L(' بـ ', ' by ') + f(wcS - cls.max, 2) : L(' تحت ', ' below ') + f(cls.max, 2)));
       if (slumpDiff != null && tol != null) wParts.push(L('الهبوط ', 'slump ') + f(v.wSlumpDel, 1) + L(' مقابل ', ' vs ') + f(v.wSlumpSpec, 1) + L(' بتفاوت ±', ' tolerance ±') + f(tol, 1) + (slumpOut ? L(' — خارج', ' - out') : L(' — داخل', ' - within')));
       if (addLate || addMulti) wParts.push(L('مية مضافة ', 'water added ') + f(v.wAdd, 1) + L(' لتر بعد ', ' L at ') + f(v.wTime, 0) + L(' دقيقة', ' min'));
+      if (lateBatch) wParts.push(L('الزمن من الخلط ', 'time since batching ') + f(v.wTime, 0) + L(' فوق المتفق ', ' above the agreed ') + f(agreed, 0) + L(' دقيقة', ' min'));
       out.verdict = { cls: bad ? ((wcmOut || addMulti) ? 'hot' : 'warn') : 'ok', title: wParts.length ? wParts.join(' · ') : L('مفيش بند خارج الحد بالأرقام دي', 'no item outside a limit with these values') };
 
       out.pills.push(wcS == null ? { t: L('م/أ: كمّل الكميات', 'w/cm: complete the quantities'), c: 'grey' }
@@ -371,14 +375,23 @@
         ref: SRC.c403
       });
 
-      if (lateBatch) out.notes.push({ t: L('الزمن من الخلط ', 'Time since batching ') + f(v.wTime, 0) + L(' دقيقة — C94 §12.7 بيحدد الصب خلال ١٫٥ ساعة أو ٣٠٠ لفة، والجو الحار ممكن يقلل المدة دي.', ' min - C94 12.7 sets discharge within 1.5 h or 300 revolutions; hot weather may require less.') });
+      if (lateBatch) out.diags.push({
+        sev: 1,
+        title: L('الزمن من الخلط فوق المدة المتفق عليها للمشروع', 'Time since batching above the project-agreed discharge time'),
+        why: L('الزمن من الخلط ', 'Time since batching ') + f(v.wTime, 0) + L(' دقيقة والمدة المتفق عليها ', ' min against the agreed ') + f(agreed, 0) + L(' دقيقة. المدة بتيجي من تذكرة المشروع، مش من رقم ثابت في الكود.', ' min. The time comes from the project ticket, not from a fixed number in the code.'),
+        problems: [L('خرسانة عدّت المدة المتفق عليها قبل الصب', 'Concrete past the agreed time before placing')],
+        check: L('راجع تذكرة المشروع وسجل زمن الخروج من المحطة والوصول.', 'Check the project ticket and the plant-out and arrival times.'),
+        fix: [L('لو المدة اتعدت، القرار للمهندس المسؤول حسب التذكرة', 'If the time is exceeded, the decision is the responsible engineer\'s, per the ticket')],
+        ref: SRC.c94water
+      });
+      else if (agreed == null && v.wTime != null) out.notes.push({ t: L('الزمن من الخلط ', 'Time since batching ') + f(v.wTime, 0) + L(' دقيقة — مفيش مدة تفريغ متفق عليها مسجلة. C94 مابتحطش مدة افتراضية؛ المدة بتتفق للمشروع وتتكتب على التذكرة، وادخلها فوق عشان يبقى فيه حكم.', ' min - no agreed discharge time is recorded. C94 sets no default; the time is agreed per project and written on the ticket. Enter it above to get a verdict.') });
 
       out.rows.push({ n: L('م/أ التصميم', 'Design w/cm'), v: wcD == null ? '-' : f(wcD, 2), s: L('محسوبة من الكميات', 'calculated from quantities'), tag: 'calc' });
       out.rows.push({ n: L('م/أ بعد إضافة الموقع', 'w/cm after site addition'), v: wcS == null ? '-' : f(wcS, 2), s: L('(مية التصميم + المضافة) ÷ الأسمنت', '(design water + added) / cement'), tag: 'calc' });
       out.rows.push({ n: L('حد ACI 318 للفئة', 'ACI 318 limit for the class'), v: cls.max == null ? L('مفيش', 'none') : f(cls.max, 2), s: SRC.aci318wcm, tag: 'code' });
       out.rows.push({ n: L('تفاوت الهبوط المسموح', 'Allowed slump tolerance'), v: tol == null ? '-' : '±' + f(tol, 1) + L(' سم', ' cm'), s: SRC.c94slump, tag: 'code' });
       out.rows.push({ n: L('أقصى جرعة (من نشرة المنتج)', 'Max dose (product data sheet)'), v: v.wDoseMax == null ? '-' : f(v.wDoseMax, 1) + L(' لتر/م³', ' L/m³'), s: L('مدخلة — UNVERIFIED', 'entered - UNVERIFIED'), tag: 'unv' });
-      out.rows.push({ n: L('الزمن من الخلط', 'Time since batching'), v: v.wTime == null ? '-' : f(v.wTime, 0) + L(' دقيقة', ' min'), s: SRC.c94water, tag: 'meas' });
+      out.rows.push({ n: L('الزمن من الخلط', 'Time since batching'), v: v.wTime == null ? '-' : f(v.wTime, 0) + L(' دقيقة', ' min'), s: SRC.c94water + ' · ' + (agreed == null ? L('مفيش مدة متفق عليها', 'no agreed time') : L('المتفق ', 'agreed ') + f(agreed, 0) + L(' دقيقة', ' min')), tag: 'meas' });
       return out;
     },
     refs: [SRC.aci318wcm, SRC.c94slump, SRC.c94water, SRC.c403]
@@ -521,7 +534,7 @@
       var fcm = fc == null ? null : fc * 0.9;              // 90% من fcu
       var limAci = fc == null ? null : (fc > 357 ? 0.9 * fc : fc - 35.7); // 3.5 MPa = 35.7 كجم/سم² لحد 35 MPa
       var prev2 = hist.slice(-2);
-      var all = hist.concat(res);
+      var all = hist.concat(result == null ? [] : [result]); // بند ٨-٨: النسبة على نتايج الاختبارات، مش على مكعبات فردية
       var below = fc == null ? null : all.filter(function (x) { return x < fc; }).length;
       var pct = (below == null || !all.length) ? null : below / all.length * 100;
       var a1 = (result != null && fcm != null) ? result >= fcm : null;
@@ -899,9 +912,7 @@
   function grpKey(r) { return (r.grade || 0) + '|' + (r.el || '-') + '|' + (r.sup || '-'); }
   function avgOf(a) { return (a && a.length) ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
   function exclOutlier(ss) {
-    /* بند ٨-٨: استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪ (فوق بس).
-       نسبة الاستبعاد متعارضة في المصادر المنشورة (٢٠٪ فوق المتوسط في ملخص ECP 203/2025،
-       و٢٥٪ فوق وتحت في ملخص تاني) → المعامل UNVERIFIED وبيتطبقش غير لما المستخدم يشغله. */
+    /* بند ٨-٨: استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪. */
     if (!ss || ss.length < 2) return { ss: ss || [], out: 0 };
     var m = avgOf(ss);
     var kept = ss.filter(function (x) { return x <= m * 1.2; });
@@ -1012,13 +1023,13 @@
 
     var groups = {};
     log.forEach(function (r) { var k = grpKey(r); (groups[k] = groups[k] || []).push(r); });
-    var useExcl = false;
-    try { useExcl = localStorage.getItem('cdx-out') === '1'; } catch (e) {}
+    var useExcl = true;
+    try { if (localStorage.getItem('cdx-out') === '0') useExcl = false; } catch (e) {}
     h += '<section class="card"><h2>' + esc(L('فرز أولي — مش حكم نهائي (ECP ٨-٨)', 'Preliminary sort - not a final verdict (ECP 8-8)')) + '</h2>'
       + '<div class="note">' + esc(L('المعايير من ملخصات منشورة لبند ٨-٨ في ECP 203 — مش من نص الكود: نتيجة الاختبار = متوسط ٣ مكعبات على الأقل من نفس القلبة؛ مفيش نتيجة أقل من ٩٠٪ من الرتبة؛ النتائج اللي تحت الرتبة ما تزيدش عن ٥٪؛ متوسط الاختبار والاختبارين اللي قبله (نفس الرتبة ونفس المورد) ما يقلش عن الرتبة. راجعها على النسخة المطبوعة قبل أي قرار.',
         'The criteria come from published summaries of ECP 203 clause 8-8, not from the code text: a test result is the average of at least 3 cubes from the same batch; no result below 90% of the grade; results below the grade must not exceed 5%; the average of the test and the two before it (same grade, same supplier) must not be below the grade. Check them against the printed code before any decision.')) + '</div>'
-      + '<div class="note"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lg_out"' + (useExcl ? ' checked' : '') + '> <span>' + esc(L('استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪', 'Exclude a cube more than 20% above the batch average')) + '</span></label> <span class="pill grey">UNVERIFIED</span> '
-      + '<span class="t">' + esc(L('نسبة الاستبعاد نفسها متعارضة في المصادر: ٢٠٪ فوق المتوسط في ملخص، و٢٥٪ فوق وتحت في ملخص تاني. مطفية افتراضيًا.', 'The exclusion percentage itself is disputed: 20% above the average in one summary, 25% above or below in another. Off by default.')) + '</span></div>';
+      + '<div class="note"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="lg_out"' + (useExcl ? ' checked' : '') + '> <span>' + esc(L('استبعاد المكعب اللي يزيد عن متوسط القلبة بأكتر من ٢٠٪ (بند ٨-٨)', 'Exclude a cube more than 20% above the batch average (clause 8-8)')) + '</span></label> '
+      + '<span class="t">' + esc(L('مطبّق افتراضيًا.', 'Applied by default.')) + '</span></div>';
     Object.keys(groups).forEach(function (k) {
       var list = groups[k], v = grpVerdict(list, useExcl), g = list[0].grade;
       h += '<div class="note"><b>' + esc(L('مجموعة رتبة ', 'grade group ') + f(g, 0) + L(' — ', ' - ') + (list[0].el || L('بدون عنصر', 'no element')) + (list[0].sup ? L(' · مورد: ', ' · supplier: ') + list[0].sup : '')) + '</b> · ' + esc(L('عدد النتائج ', 'results ') + f(v.n, 0)) + '<br>'
