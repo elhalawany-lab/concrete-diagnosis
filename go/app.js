@@ -18,7 +18,7 @@
   };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-  var APP_VER = 'v0.9.4';
+  var APP_VER = 'v0.9.5';
   var S = { lang: (localStorage.getItem('cdx-lang') || 'ar'), path: (location.hash || '#heat').slice(1), vals: {} };
   try { S.vals = JSON.parse(localStorage.getItem('cdx-vals') || '{}') || {}; } catch (e) { S.vals = {}; }
   if (S.lang !== 'en') S.lang = 'ar';
@@ -1335,7 +1335,7 @@
     $('verBtn').textContent = '\u21bb ' + APP_VER;
     $('brandMark').textContent = 'M';
     $('langBtn').textContent = S.lang === 'en' ? 'ع' : 'EN';
-    $('foot').textContent = L('نسخة ٠٫٩٫٤ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.9.4 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
+    $('foot').textContent = L('نسخة ٠٫٩٫٥ — الحرارة · الانفصال · المياه والإضافات · الشك · المقاومة · فك الشدة. أي رقم تقديري مكتوب عليه «تقدير»، و«من الكود» بتظهر بس لحد مقتبس ببنده.', 'v0.9.5 - heat, segregation, water and admixtures, setting, strength, stripping. Estimates are labelled, and "from code" appears only for a limit quoted with its clause.');
     $('intro').innerHTML = '<p><b>' + esc(p.title) + '</b> — ' + esc(p.intro) + '</p>';
     renderTabs();
     if (S.path === 'log') { renderLog(); return; }
@@ -1357,29 +1357,22 @@
   $('verBtn').onclick = async function () {
     var btn = this, label = '\u21bb ' + APP_VER;
     btn.disabled = true;
-    btn.textContent = L('بيفحص…', 'checking…');
+    btn.textContent = L('بيحدّث…', 'updating…');
     try {
       if (!('serviceWorker' in navigator)) {
         toast(L('المتصفح ده مش بيدعم التحديث التلقائي', 'This browser does not support auto-update'));
         return;
       }
-      var reg = await navigator.serviceWorker.getRegistration();
-      if (reg) { await reg.update(); }
-      var w = reg && (reg.installing || reg.waiting);
-      if (w) {
-        w.postMessage({ type: 'SKIP_WAITING' });
-        try {
-          var keys = await caches.keys();
-          await Promise.all(keys.map(function (k) { return caches.delete(k); }));
-        } catch (e) { /* الكاش مش متاح */ }
-        toast(L('فيه نسخة جديدة — بيعيد التحميل', 'New version found - reloading'));
-        setTimeout(function () { location.reload(); }, 600);
-      } else {
-        toast(L('أنت على آخر نسخة ', 'You are on the latest version ') + APP_VER);
-      }
+      /* فك الـSW القديم ومسح كاش التطبيق، وبعدها تحميل من الشبكة.
+         سجل النتائج والمدخلات في localStorage — مش بتتمسح. */
+      var regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(function (r) { return r.unregister(); }));
+      var keys = await caches.keys();
+      await Promise.all(keys.filter(function (k) { return k.indexOf('cdx-') === 0; }).map(function (k) { return caches.delete(k); }));
+      toast(L('بنمسح النسخة القديمة وبنحمّل من الشبكة', 'Clearing the old version and reloading from the network'));
+      setTimeout(function () { location.reload(); }, 600);
     } catch (e) {
-      toast(L('مش قادر يفحص التحديث دلوقتي', 'Could not check for an update now'));
-    } finally {
+      toast(L('مش قادر يحدّث دلوقتي — اقفل التطبيق وافتحه', 'Could not update now - close and reopen the app'));
       btn.disabled = false;
       btn.textContent = label;
     }
@@ -1401,9 +1394,31 @@
   if (!PATHS.filter(function (x) { return x.id === S.path; }).length && S.path !== 'keys' && S.path !== 'log') S.path = PATHS[0].id;
   render();
 
+  /* ---------- التحديث التلقائي ----------
+     SW جديد بياخد التحكم فورًا (skipWaiting + clients.claim)، وهنا بنعمل
+     إعادة تحميل واحدة بس لما التحكم يتغير — عشان النسخة الجديدة تظهر
+     من غير ما المستخدم يقفل ويفتح. أول تثبيت مش بيعمل reload. */
+  var SW_RELOADED = false;
+  var SW_HAD_CONTROLLER = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!SW_HAD_CONTROLLER || SW_RELOADED) { return; }
+      SW_RELOADED = true;
+      location.reload();
+    });
+  }
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () { /* أوفلاين مش متاح */ });
+      navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' })
+        .then(function (reg) { try { reg.update(); } catch (e) {} })
+        .catch(function () { /* أوفلاين مش متاح */ });
+    });
+    /* التطبيق بيرجع من الخلفية: فحص سريع للتحديث */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { return; }
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg) { reg.update(); }
+      }).catch(function () { });
     });
   }
 })();
