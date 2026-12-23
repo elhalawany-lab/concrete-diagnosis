@@ -6,9 +6,9 @@
 <title>MDiRa — تشخيص مشاكل الخرسانة</title>
 <meta name="theme-color" content="#0E2437">
 <meta name="description" content="تشخيص مشاكل الخرسانة — ستة مسارات: الحرارة، الانفصال، المياه والإضافات، الشك، المقاومة، فك الشدة">
-<link rel="icon" type="image/svg+xml" href="/concrete-diagnosis/icon.svg">
-<link rel="apple-touch-icon" href="/concrete-diagnosis/icon-192.png">
-<link rel="stylesheet" href="/concrete-diagnosis/styles.css">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
@@ -21,7 +21,7 @@
       </div>
     </div>
     <div class="top-actions">
-      <button class="ver" id="verBtn" type="button" title="فحص التحديث">↻ v0.9.1</button>
+      <button class="ver" id="verBtn" type="button" title="فحص التحديث">↻ v0.9.3</button>
       <button class="lang" id="langBtn" type="button">EN</button>
     </div>
   </div>
@@ -36,14 +36,6 @@
 </main>
 
 <footer class="foot" id="foot"></footer>
-<script>
-/* نسخة اختصار: من غير مانيفست. الـSW الحقيقي بيتسجل من جذر التطبيق عشان يغطي الصفحة دي */
-(function () {
-  var c = navigator.serviceWorker; if (!c) return;
-  var orig = c.register.bind(c);
-  c.register = function () { return orig("/concrete-diagnosis/sw.js", { scope: "/concrete-diagnosis/" }); };
-})();
-</script>
-<script src="/concrete-diagnosis/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
