@@ -2,7 +2,7 @@
    Shows the version on screen, and takes a new worker immediately when one shows up. */
 (function () {
   'use strict';
-  var VER = 'v0.9.8.1';
+  var VER = 'v0.9.8.2';
   function paint() {
     var b = document.getElementById('verBtn');
     if (b && b.textContent !== '\u21bb ' + VER) b.textContent = '\u21bb ' + VER;
@@ -29,3 +29,4 @@
     navigator.serviceWorker.addEventListener('controllerchange', function () { if (!reloaded) { reloaded = true; location.reload(); } });
   }
 })();
+
