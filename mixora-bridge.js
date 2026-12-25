@@ -26,14 +26,16 @@
           try {
             var want = ['mixes', 'sets', 'specimens', 'pours'].filter(function (n) { return db.objectStoreNames.contains(n); });
             if (!want.length) { db.close(); res({ empty: true }); return; }
-            var tx = db.transaction(want, 'readonly'), out = {}, left = want.length;
-            var done = function () { if (--left === 0) { try { db.close(); } catch (e) {} res(out); } };
+            var tx = db.transaction(want, 'readonly'), out = {};
+            var finish = function (v) { try { db.close(); } catch (e) {} res(v); };
             want.forEach(function (nm) {
               var g = tx.objectStore(nm).getAll();
-              g.onsuccess = function () { out[nm] = g.result || []; done(); };
-              g.onerror = function () { out[nm] = []; done(); };
+              g.onsuccess = function () { out[nm] = g.result || []; };
+              g.onerror = function () { out[nm] = []; };
             });
-            tx.onabort = function () { try { db.close(); } catch (e) {} res({ empty: true }); };
+            // close only after the transaction commits: closing mid-transaction aborts the reads
+            tx.oncomplete = function () { finish(out); };
+            tx.onabort = function () { finish({ empty: true }); };
           } catch (e) { try { db.close(); } catch (e2) {} res({ empty: true }); }
         };
       });
@@ -72,6 +74,13 @@
         return true;
       }).map(function (r) { return r.res; });
     }
+    function ctxOf(r, openN) {
+      var mix = r.mix || {};
+      return { kind: 'set', label: r.set.label || r.set.id, date: r.set.date || null, supplier: r.set.supplier || null,
+        grade: r.grade, result: r.res, results: (r.vals || []).slice(), openCubes: openN,
+        mix: { name: mix.name, cement: mix.cement_kg, water: mix.water_l, sand: mix.sand_kg, g1: mix.gravel1_kg, g2: mix.gravel2_kg, admix: mix.admixture_ml, wc: mix.wc, type: mix.cement_type },
+        notes: r.set.notes || null };
+    }
     var issues = [];
     rows.forEach(function (r) {
       var g = r.grade, id = (r.set.label || r.set.id) + (r.set.date ? ' · ' + r.set.date : '');
@@ -81,18 +90,18 @@
         if (open.length && r.set.date) {
           var due = new Date(r.set.date + 'T00:00:00'); due.setDate(due.getDate() + 28);
           var days = Math.round((today - due) / 86400000);
-          if (days > 0) issues.push({ sev: 2, title: 'عينة ' + id + ' — مفيش نتايج ٢٨ يوم', why: 'مستحقة من ' + days + ' يوم (' + open.length + ' مكعب فاضي من ' + (bySet[r.set.id] || []).length + ').', fix: 'اختبر المكعبات وسجّل النتيجة، أو لو العينة اتلغت سجّل ملاحظة عشان تخرج من المستحق.' });
+          if (days > 0) issues.push({ sev: 2, title: 'عينة ' + id + ' — مفيش نتايج ٢٨ يوم', ctx: ctxOf(r, open.length), why: 'مستحقة من ' + days + ' يوم (' + open.length + ' مكعب فاضي من ' + (bySet[r.set.id] || []).length + ').', fix: 'اختبر المكعبات وسجّل النتيجة، أو لو العينة اتلغت سجّل ملاحظة عشان تخرج من المستحق.' });
         }
-        if (open.length && open.length < (bySet[r.set.id] || []).length && r.vals.length) issues.push({ sev: 1, title: 'عينة ' + id + ' — مكعبات ناقصة', why: 'مسجّل ' + r.vals.length + ' مكعب من ' + (bySet[r.set.id] || []).length + '.', fix: 'كمّل باقي المكعبات عشان نتيجة الاختبار تبقى متوسط ٣ على الأقل.' });
+        if (open.length && open.length < (bySet[r.set.id] || []).length && r.vals.length) issues.push({ sev: 1, title: 'عينة ' + id + ' — مكعبات ناقصة', ctx: ctxOf(r, open.length), why: 'مسجّل ' + r.vals.length + ' مكعب من ' + (bySet[r.set.id] || []).length + '.', fix: 'كمّل باقي المكعبات عشان نتيجة الاختبار تبقى متوسط ٣ على الأقل.' });
         return;
       }
       if (!g) { issues.push({ sev: 1, title: 'عينة ' + id + ' — من غير رتبة', why: 'الخلطة المربوطة ملهاش مقاومة مميزة.', fix: 'حدّد رتبة الخلطة من تاب «الخلطات» في ميكسورا.' }); return; }
-      if (r.res < g * 0.90) issues.push({ sev: 3, title: 'عينة ' + id + ' — تحت ٩٠٪ من الرتبة', why: 'النتيجة ' + f(r.res * KG, 0) + ' كجم/سم² مقابل حد أدنى ' + f(g * 0.90 * KG, 0) + ' (' + f(g, 1) + ' MPa).', fix: 'راجع تصميم الخلطة (م/أ ' + (r.mix.wc != null ? f(r.mix.wc, 2) : '-') + ' · أسمنت ' + (r.mix.cement_kg != null ? f(r.mix.cement_kg, 0) : '-') + ' كجم) وطريقة المعالجة، وافتح NCR للموقع.' });
+      if (r.res < g * 0.90) issues.push({ sev: 3, title: 'عينة ' + id + ' — تحت ٩٠٪ من الرتبة', ctx: ctxOf(r, 0), why: 'النتيجة ' + f(r.res * KG, 0) + ' كجم/سم² مقابل حد أدنى ' + f(g * 0.90 * KG, 0) + ' (' + f(g, 1) + ' MPa).', fix: 'راجع تصميم الخلطة (م/أ ' + (r.mix.wc != null ? f(r.mix.wc, 2) : '-') + ' · أسمنت ' + (r.mix.cement_kg != null ? f(r.mix.cement_kg, 0) : '-') + ' كجم) وطريقة المعالجة، وافتح NCR للموقع.' });
       var same = priors(r, true), seq = same.concat([r.res]).slice(-3);
-      if (seq.length >= 3 && avg(seq) < g) issues.push({ sev: 2, title: 'عينة ' + id + ' — متوسط آخر ٣ نتايج أقل من الرتبة', why: 'المتوسط ' + f(avg(seq) * KG, 0) + ' كجم/سم² مقابل ' + f(g * KG, 0) + '.', fix: 'الانحراف مستمر مش حالة فردية — راجع ثبات المحطة والمواد قبل ما تكمل بنفس الخلطة.' });
+      if (seq.length >= 3 && avg(seq) < g) issues.push({ sev: 2, title: 'عينة ' + id + ' — متوسط آخر ٣ نتايج أقل من الرتبة', ctx: ctxOf(r, 0), why: 'المتوسط ' + f(avg(seq) * KG, 0) + ' كجم/سم² مقابل ' + f(g * KG, 0) + '.', fix: 'الانحراف مستمر مش حالة فردية — راجع ثبات المحطة والمواد قبل ما تكمل بنفس الخلطة.' });
       var grade = priors(r, false).concat([r.res]), below = grade.filter(function (x) { return x < g; }).length;
       var share = below / grade.length * 100;
-      if (share > 5) issues.push({ sev: grade.length >= 20 ? 3 : 1, title: 'عينة ' + id + ' — نسبة اللي تحت الرتبة ' + f(share, 0) + '٪', why: below + ' من ' + grade.length + ' نتيجة لنفس الرتبة.' + (grade.length < 20 ? ' العدد أقل من ٢٠ نتيجة، فالقاعدة (بند ٨-٨) لسه مش ذات معنى إحصائي — دي ملاحظة مش رفض.' : ''), fix: grade.length < 20 ? 'كمّل نتايج لنفس الرتبة لحد ٢٠ قبل أي حكم؛ مش مطلوب إجراء دلوقتي.' : 'النتايج الواطية بقت نمط — راجع الخلطة والمحطة لنفس الرتبة.' });
+      if (share > 5) issues.push({ sev: grade.length >= 20 ? 3 : 1, title: 'عينة ' + id + ' — نسبة اللي تحت الرتبة ' + f(share, 0) + '٪', ctx: ctxOf(r, 0), why: below + ' من ' + grade.length + ' نتيجة لنفس الرتبة.' + (grade.length < 20 ? ' العدد أقل من ٢٠ نتيجة، فالقاعدة (بند ٨-٨) لسه مش ذات معنى إحصائي — دي ملاحظة مش رفض.' : ''), fix: grade.length < 20 ? 'كمّل نتايج لنفس الرتبة لحد ٢٠ قبل أي حكم؛ مش مطلوب إجراء دلوقتي.' : 'النتايج الواطية بقت نمط — راجع الخلطة والمحطة لنفس الرتبة.' });
     });
     // real waste per pour
     var wasteUnknown = [];
@@ -110,10 +119,12 @@
     });
     if (wasteUnknown.length) {
       var nos = wasteUnknown.map(function (x) { return x.no + ' (' + f(x.vol, 0) + ' م³ · ' + f(x.w, 0) + '٪)'; }).join(' · ');
-      issues.push({ sev: 0, title: wasteUnknown.length + ' صبّات — الهدر نسبة مُدخلة مش محسوبة', why: nos, fix: 'سجّل الكمية المنفَّذة لكل صبّة عشان الهدر الحقيقي يتحسب: (المنتج − المنفَّذ) ÷ المنتج × ١٠٠.' });
+      issues.push({ sev: 0, ctx: { kind: 'waste', pours: wasteUnknown.map(function (x) { return { no: x.no, vol: x.vol, wastePct: x.w, produced: x.prod }; }) }, title: wasteUnknown.length + ' صبّات — الهدر نسبة مُدخلة مش محسوبة', why: nos, fix: 'سجّل الكمية المنفَّذة لكل صبّة عشان الهدر الحقيقي يتحسب: (المنتج − المنفَّذ) ÷ المنتج × ١٠٠.' });
     }
     issues.sort(function (a, b) { return b.sev - a.sev; });
-    return { issues: issues, counts: { mixes: (data.mixes || []).length, sets: sets.length, cubes: sps.length, pours: pours.length, results: rows.filter(function (r) { return r.res != null; }).length } };
+    var res0 = { issues: issues, counts: { mixes: (data.mixes || []).length, sets: sets.length, cubes: sps.length, pours: pours.length, results: rows.filter(function (r) { return r.res != null; }).length } };
+    window.MXBRIDGE = window.MXBRIDGE || {}; window.MXBRIDGE.last = res0;
+    return res0;
   }
 
   // ---------- screen ----------
@@ -171,6 +182,7 @@
       }
       html += '<p class="muted" style="margin-top:10px">' + L('قراءة فقط — مديرا مش بيكتب في بيانات ميكسورا.', 'Read-only - MDiRa never writes to MixOra data.') + '</p>';
       showMsg(html);
+      if (window.MDAI_enhance) { try { window.MDAI_enhance(document.getElementById('mxBridge'), out); } catch (e) {} }
     }).catch(function () {
       busy = false;
       showMsg('<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2><p><b>' + L('مش قادر يقرأ بيانات ميكسورا دلوقتي.', 'Could not read MixOra data now.') + '</b></p><button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button>');
