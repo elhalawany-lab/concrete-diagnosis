@@ -1,9 +1,19 @@
-/* MDiRa ↔ MixOra bridge (v0.10.0)
+/* MDiRa ↔ MixOra bridge (v0.10.1)
    Read-only view of the MixOra database on the same origin (elhalawany-lab.github.io).
-   It never upgrades the database and never writes to it: open without a version, read, close. */
+   It never upgrades the database and never writes to it: open without a version, read, close.
+
+   v0.10.1 fixes the read picking the wrong database:
+   - probing a name that does not exist no longer leaves an empty database behind (the open is aborted),
+   - every database found is listed with its row count, version and any read error,
+   - the user can point the read at the right database and that choice sticks,
+   - a MixOra backup file can be read instead, so the numbers match MixOra even when the data
+     sits in another browser or another app storage. */
 (function () {
   'use strict';
   var DB = 'mixora-go';
+  var CHOSEN = 'cdx-mxdb';
+  // every database name a MixOra build has ever used; probed without creating anything
+  var KNOWN = ['mixora-go', 'mixora', 'mixora-go-legacy', 'MixOra', 'mixora-db', 'mixora-go-v6'];
   var L = function (ar, en) { return (localStorage.getItem('cdx-lang') === 'en') ? en : ar; };
   var f = function (x, d) { return (x == null || !isFinite(x)) ? '-' : Number(x).toFixed(d == null ? 1 : d); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -11,61 +21,114 @@
 
   // ---------- read (no version, no upgrade, no write) ----------
   var STORES = ['mixes', 'sets', 'specimens', 'pours', 'pourlogs'];
-  // every MixOra database the browser has (a legacy build or a second install can leave another one behind)
+
   function listDbs() {
-    if (!indexedDB.databases) return Promise.resolve([{ name: DB }]);
-    return indexedDB.databases().then(function (l) {
-      var names = (l || []).map(function (d) { return d && d.name; }).filter(function (n) { return n && /mixora/i.test(n); });
-      if (names.indexOf(DB) < 0) names.push(DB);
-      return names.map(function (n) { return { name: n }; });
-    }).catch(function () { return [{ name: DB }]; });
+    var support = !!indexedDB.databases;
+    var names = [];
+    function add(n) { if (n && names.indexOf(n) < 0) names.push(n); }
+    var p = support ? indexedDB.databases().then(function (l) {
+      (l || []).forEach(function (d) { if (d && d.name) add(d.name); });
+    }).catch(function () {}) : Promise.resolve();
+    return p.then(function () {
+      var mixora = names.filter(function (n) { return /mixora/i.test(n); });
+      var others = names.filter(function (n) { return !/mixora/i.test(n); });
+      KNOWN.forEach(function (n) { if (mixora.indexOf(n) < 0) mixora.push(n); });
+      if (mixora.indexOf(DB) < 0) mixora.push(DB);
+      return { mixora: mixora, others: others, support: support };
+    });
   }
+
+  // open a name for reading only. A name that does not exist is aborted and cleaned up,
+  // so the probe never creates an empty MixOra database the app could later read by mistake.
   function readOne(name) {
     return new Promise(function (res) {
-      var rq;
-      try { rq = indexedDB.open(name); } catch (e) { res(null); return; }
-      rq.onerror = function () { res(null); };
-      rq.onblocked = function () { res(null); };
+      var rq, created = false, done = false;
+      function finish(v) { if (!done) { done = true; res(v); } }
+      try { rq = indexedDB.open(name); } catch (e) { finish({ name: name, err: (e && e.name) || 'open-failed' }); return; }
+      rq.onupgradeneeded = function (e) { created = true; try { e.target.transaction.abort(); } catch (x) {} };
+      rq.onblocked = function () { finish({ name: name, err: 'blocked' }); };
+      rq.onerror = function () {
+        if (created) { try { indexedDB.deleteDatabase(name); } catch (e) {} finish({ name: name, err: 'missing' }); return; }
+        finish({ name: name, err: (rq.error && rq.error.name) || 'error' });
+      };
       rq.onsuccess = function () {
         var db = rq.result;
+        if (created) { try { db.close(); } catch (e) {} try { indexedDB.deleteDatabase(name); } catch (e) {} finish({ name: name, err: 'missing' }); return; }
         try {
-          var want = STORES.filter(function (n) { return db.objectStoreNames.contains(n); });
-          if (!want.length) { try { db.close(); } catch (e) {} res(null); return; }
-          var tx = db.transaction(want, 'readonly'), out = {};
-          var finish = function () {
-            try { db.close(); } catch (e) {}
-            var rows = 0; want.forEach(function (n) { rows += (out[n] || []).length; });
-            out.__meta = { db: name, version: db.version, stores: want.slice(), rows: rows };
-            res(out);
-          };
-          want.forEach(function (nm) {
+          var all = Array.prototype.slice.call(db.objectStoreNames);
+          if (!all.length) { try { db.close(); } catch (e) {} finish({ name: name, err: 'no-stores' }); return; }
+          var tx = db.transaction(all, 'readonly'), out = {};
+          all.forEach(function (nm) {
             var g = tx.objectStore(nm).getAll();
             g.onsuccess = function () { out[nm] = g.result || []; };
             g.onerror = function () { out[nm] = []; };
           });
-          // close only after the transaction commits: closing mid-transaction aborts the reads
-          tx.oncomplete = finish;
-          tx.onabort = function () { try { db.close(); } catch (e) {} res(null); };
-        } catch (e) { try { db.close(); } catch (e2) {} res(null); }
+          tx.oncomplete = function () {
+            var rows = 0; all.forEach(function (n) { rows += (out[n] || []).length; });
+            var ver = db.version;
+            try { db.close(); } catch (e) {}
+            out.__meta = { db: name, version: ver, stores: all, rows: rows };
+            finish({ name: name, data: out });
+          };
+          tx.onabort = function () { try { db.close(); } catch (e) {} finish({ name: name, err: 'read-aborted' }); };
+        } catch (e) { try { db.close(); } catch (e2) {} finish({ name: name, err: (e && e.name) || 'read-failed' }); }
       };
     });
   }
+
   function readAll() {
-    return listDbs().then(function (list) {
-      return Promise.all(list.map(function (d) { return readOne(d.name); })).then(function (res) {
-        var found = res.filter(Boolean);
-        if (!found.length) return { empty: true, missing: true, candidates: [] };
-        // pick the database that actually holds the records (never by name alone)
+    return listDbs().then(function (info) {
+      return Promise.all(info.mixora.map(readOne)).then(function (res) {
+        var found = [], failed = [];
+        res.forEach(function (r) {
+          if (r && r.data) found.push(r.data);
+          else if (r && r.err && r.err !== 'missing') failed.push({ db: r.name, err: r.err });
+        });
+        // the database with the most rows wins, unless the user picked one himself
         found.sort(function (a, b) { return (b.__meta.rows || 0) - (a.__meta.rows || 0); });
-        var best = found[0];
-        best.__meta.candidates = found.map(function (d) { return { db: d.__meta.db, version: d.__meta.version, rows: d.__meta.rows }; });
+        var meta = {
+          candidates: found.map(function (d) { return { db: d.__meta.db, version: d.__meta.version, rows: d.__meta.rows }; }),
+          failed: failed, others: info.others, support: info.support
+        };
+        if (!found.length) return { empty: true, missing: true, candidates: [], __meta: meta };
+        var saved = null;
+        try { saved = localStorage.getItem(CHOSEN); } catch (e) {}
+        var best = null;
+        if (saved) { for (var i = 0; i < found.length; i++) if (found[i].__meta.db === saved) best = found[i]; }
+        var manual = !!best;
+        if (!best) best = found[0];
+        best.__meta.candidates = meta.candidates;
+        best.__meta.failed = meta.failed;
+        best.__meta.others = meta.others;
+        best.__meta.support = meta.support;
+        best.__meta.manual = manual;
         if (!best.__meta.rows) best.empty = true;
         return best;
       });
     });
   }
 
-  // ---------- the same rules MixOra judges with ----------
+  // ---------- the same data, from a MixOra backup file ----------
+  // MixOra: المزيد ← النسخة الاحتياطية ← تنزيل ينتج {app:'mixora-backup', version, tables:{...}}
+  function fromBackup(file) {
+    return new Promise(function (res) {
+      var rd = new FileReader();
+      rd.onerror = function () { res(null); };
+      rd.onload = function () {
+        var j = null;
+        try { j = JSON.parse(String(rd.result || '')); } catch (e) { res(null); return; }
+        if (!j || !j.tables || typeof j.tables !== 'object') { res(null); return; }
+        var t = j.tables, data = {}, rows = 0, keys = Object.keys(t);
+        keys.forEach(function (k) { if (Array.isArray(t[k])) rows += t[k].length; });
+        STORES.concat(['ncrs', 'equipment', 'receiving', 'plants', 'moisture']).forEach(function (k) { data[k] = Array.isArray(t[k]) ? t[k] : []; });
+        data.__meta = { db: file && file.name ? file.name : 'backup', file: true, version: j.version, rows: rows, stores: keys, candidates: [], failed: [], others: [], support: true };
+        res(data);
+      };
+      rd.readAsText(file);
+    });
+  }
+
+// ---------- the same rules MixOra judges with ----------
   function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
   function cubeAvg(vals, disc) {
     var v = (vals || []).filter(function (x) { return x != null && isFinite(x); });
@@ -150,7 +213,7 @@
     return res0;
   }
 
-  // ---------- numbers check: are these the numbers MixOra itself shows? ----------
+    // ---------- numbers check: are these the numbers MixOra itself shows? ----------
   function dayOf(v) {
     var s = String(v == null ? '' : v).slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
@@ -165,7 +228,7 @@
     return { from: ds[0], to: ds[ds.length - 1] };
   }
   function numbersCard(data, c) {
-    var m = data.__meta || {}, cands = m.candidates || [];
+    var m = data.__meta || {}, cands = m.candidates || [], failed = m.failed || [], others = m.others || [];
     var ss = span(data.sets, ['date', 'created_at']);
     var sp = span(data.specimens, ['created_at']);
     var pp = span(data.pours, ['date', 'created_at']);
@@ -174,9 +237,9 @@
     var pl = (data.pourlogs || []).length;
     var row = function (k, v) { return '<tr><td style="padding:2px 6px;color:#667085">' + k + '</td><td style="padding:2px 6px;font-weight:700">' + v + '</td></tr>'; };
     var html = '<details class="mxNums" style="margin:10px 0"><summary style="cursor:pointer"><b>' + L('فحص الأرقام — دي أرقام ميكسورا؟', 'Numbers check - are these MixOra numbers?') + '</b></summary>'
-      + '<div class="muted" style="margin:6px 0">' + L('قارنها بأرقام ميكسورا: المزيد ← النسخة الاحتياطية (بتطبع عدد كل جدول). لو الأرقام مختلفة، يبقى مديرا فاتح قاعدة أو متصفح تاني.', 'Compare with MixOra: More - Backup (it prints every table count). If the numbers differ, MDiRa is reading another database or another browser.') + '</div>'
+      + '<div class="muted" style="margin:6px 0">' + L('قارنها بأرقام ميكسورا: المزيد ← النسخة الاحتياطية (بتطبع عدد كل جدول).', 'Compare with MixOra: More - Backup (it prints every table count).') + '</div>'
       + '<table style="width:100%;font-size:13px;border-collapse:collapse">'
-      + row(L('القاعدة', 'Database'), esc(m.db || DB) + (m.version ? ' · v' + m.version : '') + ' · ' + (m.rows || 0) + L(' صف', ' rows'))
+      + row(L('المصدر', 'Source'), (m.file ? L('ملف ', 'file ') : '') + esc(m.db || DB) + (m.version ? ' · v' + m.version : '') + ' · ' + (m.rows || 0) + L(' صف', ' rows'))
       + row(L('آخر تحديث', 'Last update'), last ? last.to : '-')
       + row(L('الجداول المقروءة', 'Stores read'), esc((m.stores || []).join(', ') || '-'))
       + row(L('خلطات', 'Mixes'), c.mixes) + row(L('عينات', 'Sets'), c.sets) + row(L('مكعبات', 'Cubes'), c.cubes)
@@ -188,18 +251,38 @@
       + row(L('أقدم صبّة', 'Oldest pour'), pp ? pp.from : '-')
       + row(L('أحدث صبّة', 'Newest pour'), pp ? pp.to : '-')
       + '</table>';
-    if (cands.length > 1) {
-      html += '<div class="muted" style="margin:8px 0 4px">' + L('قواعد ميكسورا على المتصفح ده (اختار الأكبر):', 'MixOra databases in this browser (largest picked):') + '</div>'
+
+    if (!m.file && cands.length) {
+      html += '<div class="muted" style="margin:8px 0 4px">' + L('قواعد ميكسورا على المتصفح ده (الأكبر بيتقرأ تلقائي):', 'MixOra databases in this browser (largest is read automatically):') + '</div>'
         + '<table style="width:100%;font-size:13px;border-collapse:collapse">'
-        + cands.map(function (d) { return row(esc(d.db) + ' · v' + d.version, d.rows + L(' صف', ' rows') + (d.db === m.db ? ' ✓' : '')); }).join('')
+        + cands.map(function (d) {
+          var on = d.db === m.db;
+          return '<tr><td style="padding:2px 6px">' + esc(d.db) + ' · v' + d.version + '</td><td style="padding:2px 6px;font-weight:700">' + d.rows + L(' صف', ' rows') + (on ? ' ✓' : '') + '</td>'
+            + '<td style="padding:2px 6px;text-align:left">' + (on ? '' : '<button class="btn sec small" type="button" data-mxdb="' + esc(d.db) + '">' + L('اقرأ دي', 'Read this') + '</button>') + '</td></tr>';
+        }).join('')
         + '</table>';
+      if (m.manual) html += '<button class="btn sec small" id="mxNumsAuto" type="button" style="margin-top:6px">' + L('رجّع الاختيار التلقائي (الأكبر)', 'Back to automatic (largest)') + '</button>';
     }
-    html += '<button class="btn sec small" id="mxNumsReload" type="button" style="margin-top:8px">' + L('اقرأ تاني', 'Read again') + '</button></details>';
+    if (!m.file && failed.length) {
+      html += '<div class="muted" style="margin:8px 0 4px;color:#b42318">' + L('قواعد موجودة بس مقدرتش يقراها:', 'Found but could not be read:') + ' '
+        + failed.map(function (x) { return esc(x.db) + ' (' + esc(x.err) + ')'; }).join(' · ') + '</div>';
+    }
+    if (!m.file) {
+      if (!m.support) html += '<div class="muted" style="margin:8px 0 4px">' + L('المتصفح ده مش بيعرض قائمة القواعد، فمديرا جرّب الأسماء المعروفة بس.', 'This browser cannot list databases, so MDiRa only tried the known names.') + '</div>';
+      if (others.length) html += '<div class="muted" style="margin:8px 0 4px">' + L('قواعد تانية على المتصفح: ', 'Other databases in this browser: ') + esc(others.join(' · ')) + '</div>';
+    }
+    html += '<div style="margin-top:10px;border-top:1px solid #e4e7ec;padding-top:8px">'
+      + '<div class="muted" style="margin-bottom:6px">' + L('الأرقام لسه مش زي ميكسورا؟ نزّل نسخة ميكسورا الاحتياطية (المزيد ← النسخة الاحتياطية ← تنزيل) واقرأها هنا:', 'Numbers still differ from MixOra? Download a MixOra backup (More - Backup - Download) and read it here:') + '</div>'
+      + '<label class="btn sec small" style="display:inline-block">' + L('اقرأ نسخة ميكسورا', 'Read a MixOra backup')
+      + '<input type="file" id="mxBkFile" accept=".json,application/json" style="display:none"></label>'
+      + (m.file ? ' <button class="btn sec small" id="mxBkBack" type="button">' + L('ارجع للقراءة من المتصفح', 'Back to the browser read') + '</button>' : '')
+      + '</div>'
+      + '<button class="btn sec small" id="mxNumsReload" type="button" style="margin-top:8px">' + L('اقرأ تاني', 'Read again') + '</button></details>';
     return html;
   }
 
   // ---------- screen ----------
-  var host = null, busy = false;
+  var host = null, busy = false, fromFile = null;
   function ensureHost() {
     if (host && document.body.contains(host)) return host;
     host = document.createElement('section');
@@ -220,46 +303,94 @@
   function isMx() { return (location.hash || '').replace('#', '') === 'mixora'; }
   function leave() { if (!isMx()) { var h = ensureHost(); h.style.display = 'none'; hideNative(false); } }
 
+  function head(title) { return '<h2>' + title + '</h2>'; }
+
+  function wire() {
+    var rl = document.getElementById('mxNumsReload');
+    if (rl) rl.onclick = function () { fromFile = null; render(); };
+    var auto = document.getElementById('mxNumsAuto');
+    if (auto) auto.onclick = function () { try { localStorage.removeItem(CHOSEN); } catch (e) {} render(); };
+    Array.prototype.forEach.call(document.querySelectorAll('#mxBridge [data-mxdb]'), function (b) {
+      b.onclick = function () { try { localStorage.setItem(CHOSEN, b.getAttribute('data-mxdb')); } catch (e) {} render(); };
+    });
+    var fi = document.getElementById('mxBkFile');
+    if (fi) fi.onchange = function () {
+      var file = fi.files && fi.files[0];
+      if (!file) return;
+      fromBackup(file).then(function (d) {
+        if (d) { fromFile = d; paint(d); }
+        else { alert(L('الملف ده مش نسخة ميكسورا.', 'That file is not a MixOra backup.')); }
+      });
+    };
+    var bb = document.getElementById('mxBkBack');
+    if (bb) bb.onclick = function () { fromFile = null; render(); };
+    var rt = document.getElementById('mxRetry');
+    if (rt) rt.onclick = function () { fromFile = null; render(); };
+  }
+
+  function paint(data) {
+    busy = false;
+    var out = diagnose(data), c = out.counts;
+    var html = head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis'))
+      + '<p class="muted">' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours') + '</p>'
+      + numbersCard(data, c);
+    if (!out.issues.length) {
+      html += '<p><b>' + L('مفيش مشاكل مفتوحة في البيانات الحالية.', 'No open issues in the current data.') + '</b></p>';
+    } else {
+      html += '<p><b>' + out.issues.length + ' ' + L('ملاحظة', 'item(s)') + '</b> — ' + L('مرتبة بالأهم.', 'most important first.') + '</p>';
+      out.issues.forEach(function (it, i) {
+        var cls = it.sev >= 3 ? 'bad' : it.sev === 2 ? 'warn' : 'info';
+        html += '<details class="mxIssue"' + (i === 0 ? ' open' : '') + '><summary><span class="pill ' + cls + '">' + (it.sev >= 3 ? L('عالي', 'high') : it.sev === 2 ? L('متوسط', 'medium') : L('منخفض', 'low')) + '</span> ' + esc(it.title) + '</summary>'
+          + '<p><b>' + L('السبب المرجّح', 'Likely cause') + ':</b> ' + esc(it.why) + '</p>'
+          + '<p><b>' + L('الحل المقترح', 'Suggested fix') + ':</b> ' + esc(it.fix) + '</p></details>';
+      });
+    }
+    html += '<p class="muted" style="margin-top:10px">' + L('قراءة فقط — مديرا مش بيكتب في بيانات ميكسورا.', 'Read-only - MDiRa never writes to MixOra data.') + '</p>';
+    showMsg(html);
+    wire();
+    if (window.MDAI_enhance) { try { window.MDAI_enhance(document.getElementById('mxBridge'), out); } catch (e) {} }
+  }
+
+  function emptyState(data) {
+    var m = (data && data.__meta) || {}, cands = m.candidates || [], failed = m.failed || [], others = m.others || [];
+    var html = head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis'))
+      + '<p><b>' + L('مفيش بيانات ميكسورا في المتصفح ده.', 'No MixOra data in this browser.') + '</b></p>'
+      + '<p class="muted">' + L('افتح ميكسورا مرة من نفس المتصفح ده وبعدها ارجع هنا. ولو ميكسورا على تليفونك تطبيق منفصل، نزّل نسخة احتياطية واقرأها من هنا.', 'Open MixOra once in this same browser, then come back. If MixOra on your phone is a separate app, download a backup and read it here.') + '</p>';
+    if (cands.length || failed.length || others.length || m.support === false) {
+      html += '<details class="mxNums" style="margin:10px 0"><summary style="cursor:pointer"><b>' + L('إيه اللي مديرا شايفه', 'What MDiRa can see') + '</b></summary>'
+        + '<div class="muted" style="margin:6px 0">'
+        + L('قواعد ميكسورا: ', 'MixOra databases: ') + (cands.length ? esc(cands.map(function (d) { return d.db + '(v' + d.version + ' · ' + d.rows + ')'; }).join(' · ')) : L('مفيش', 'none'))
+        + (failed.length ? ' · ' + L('مقرتش: ', 'could not read: ') + esc(failed.map(function (x) { return x.db + '(' + x.err + ')'; }).join(' · ')) : '')
+        + (others.length ? ' · ' + L('قواعد تانية: ', 'other databases: ') + esc(others.join(' · ')) : '')
+        + (m.support === false ? ' · ' + L('المتصفح مش بيعرض قائمة القواعد', 'this browser cannot list databases') : '')
+        + '</div></details>';
+    }
+    html += '<div style="margin-top:10px">'
+      + '<label class="btn sec small" style="display:inline-block">' + L('اقرأ نسخة ميكسورا الاحتياطية', 'Read a MixOra backup')
+      + '<input type="file" id="mxBkFile" accept=".json,application/json" style="display:none"></label>'
+      + ' <button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button></div>';
+    showMsg(html);
+    wire();
+  }
+
   function render() {
     if (!isMx()) return;
     var h = ensureHost(); h.style.display = ''; hideNative(true);
+    if (fromFile) { paint(fromFile); return; }
     if (busy) return;
     busy = true;
-    showMsg('<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2><p class="muted">' + L('بيقرأ من بيانات ميكسورا على نفس الجهاز…', 'Reading the MixOra data on this device…') + '</p>');
+    showMsg(head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis')) + '<p class="muted">' + L('بيقرأ من بيانات ميكسورا على نفس الجهاز…', 'Reading the MixOra data on this device…') + '</p>');
     readAll().then(function (data) {
       busy = false;
-      if (!data || data.empty) {
-        showMsg('<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2>'
-          + '<p><b>' + L('مفيش بيانات ميكسورا على الجهاز.', 'No MixOra data on this device.') + '</b></p>'
-          + '<p class="muted">' + L('افتح ميكسورا مرة من نفس المتصفح (elhalawany-lab.github.io/MixOra/) وبعدها ارجع هنا — القراءة بتحصل لوحدها.', 'Open MixOra once in the same browser, then come back here - it reads by itself.') + '</p>'
-          + '<button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button>');
-        var b = document.getElementById('mxRetry'); if (b) b.onclick = render;
-        return;
-      }
-      var out = diagnose(data);
-      var c = out.counts;
-      var html = '<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2>'
-        + '<p class="muted">' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours') + '</p>'
-        + numbersCard(data, c);
-      if (!out.issues.length) {
-        html += '<p><b>' + L('مفيش مشاكل مفتوحة في البيانات الحالية.', 'No open issues in the current data.') + '</b></p>';
-      } else {
-        html += '<p><b>' + out.issues.length + ' ' + L('ملاحظة', 'item(s)') + '</b> — ' + L('مرتبة بالأهم.', 'most important first.') + '</p>';
-        out.issues.forEach(function (it, i) {
-          var cls = it.sev >= 3 ? 'bad' : it.sev === 2 ? 'warn' : 'info';
-          html += '<details class="mxIssue"' + (i === 0 ? ' open' : '') + '><summary><span class="pill ' + cls + '">' + (it.sev >= 3 ? L('عالي', 'high') : it.sev === 2 ? L('متوسط', 'medium') : L('منخفض', 'low')) + '</span> ' + esc(it.title) + '</summary>'
-            + '<p><b>' + L('السبب المرجّح', 'Likely cause') + ':</b> ' + esc(it.why) + '</p>'
-            + '<p><b>' + L('الحل المقترح', 'Suggested fix') + ':</b> ' + esc(it.fix) + '</p></details>';
-        });
-      }
-      html += '<p class="muted" style="margin-top:10px">' + L('قراءة فقط — مديرا مش بيكتب في بيانات ميكسورا.', 'Read-only - MDiRa never writes to MixOra data.') + '</p>';
-      showMsg(html);
-      var rl = document.getElementById('mxNumsReload'); if (rl) rl.onclick = render;
-      if (window.MDAI_enhance) { try { window.MDAI_enhance(document.getElementById('mxBridge'), out); } catch (e) {} }
-    }).catch(function () {
+      if (!data || data.empty) { emptyState(data); return; }
+      paint(data);
+    }).catch(function (e) {
       busy = false;
-      showMsg('<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2><p><b>' + L('مش قادر يقرأ بيانات ميكسورا دلوقتي.', 'Could not read MixOra data now.') + '</b></p><button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button>');
-      var b = document.getElementById('mxRetry'); if (b) b.onclick = render;
+      showMsg(head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis'))
+        + '<p><b>' + L('مش قادر يقرأ بيانات ميكسورا دلوقتي.', 'Could not read MixOra data now.') + '</b></p>'
+        + '<p class="muted">' + esc((e && e.name) || '') + '</p>'
+        + '<button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button>');
+      wire();
     });
   }
 
@@ -288,5 +419,5 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && isMx()) render(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { watchTabs(); if (isMx()) render(); });
   else { watchTabs(); if (isMx()) render(); }
-  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose };
+  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose, fromBackup: fromBackup, version: '0.10.1' };
 })();
