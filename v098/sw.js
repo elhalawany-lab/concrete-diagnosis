@@ -1,5 +1,5 @@
 /* MDiRa v0.9.8 — own cache name and prefix; network-first so a new build always wins. */
-const CACHE = 'cdx-v098-1';
+const CACHE = 'cdx-v098-2';
 const PREFIX = 'cdx-v098-';
 const ASSETS = ['/concrete-diagnosis/v098/', '/concrete-diagnosis/v098/index.html', '/concrete-diagnosis/v098/v098.js',
   '/concrete-diagnosis/styles.css', '/concrete-diagnosis/app.js', '/concrete-diagnosis/mixora-bridge.js', '/concrete-diagnosis/ai.js', '/concrete-diagnosis/icon.svg'];
