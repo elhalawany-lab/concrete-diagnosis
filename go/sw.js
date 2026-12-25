@@ -2,9 +2,10 @@
    كاش مستقل تمامًا عن كاش النسخة الأصلية: اسم مختلف وبادئة مختلفة،
    فمسح كاش النسخة دي ما بيمسحش كاش التطبيق الأصلي والعكس.
    الشبكة الأول: أي نشر جديد بيوصل لوحده. غيّر رقم CACHE مع كل نشرة. */
-const CACHE = 'cdx-go-v0.9.5';
+const CACHE = 'cdx-go-v0.10.0';
 const PREFIX = 'cdx-go-';
 const ASSETS = [
+  'mixora-bridge.js',
   './',
   'index.html',
   'styles.css',
