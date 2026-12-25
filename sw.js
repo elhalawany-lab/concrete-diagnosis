@@ -1,9 +1,10 @@
 /* تشخيص مشاكل الخرسانة — service worker
    الشبكة الأول للطلبات المحلية: أي نشر جديد بيوصل لوحده من غير ما حد يقفل ويفتح،
    والكاش بيفضل للعمل أوفلاين. غيّر رقم CACHE مع كل نشرة. */
-const CACHE = 'cdx-v0.9.5';
+const CACHE = 'cdx-v0.10.0';
 const PREFIX = 'cdx-'; // بيمسح كاشاته هو بس — مش كاش تطبيقات تانية على نفس الدومين
 const ASSETS = [
+  'mixora-bridge.js',
   './',
   'index.html',
   'styles.css',
