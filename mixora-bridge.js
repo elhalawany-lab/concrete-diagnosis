@@ -1,4 +1,4 @@
-/* MDiRa ↔ MixOra bridge (v0.10.2)
+/* MDiRa ↔ MixOra bridge (v0.10.4)
    Read-only view of the MixOra database on the same origin (elhalawany-lab.github.io).
    It never upgrades the database and never writes to it: open without a version, read, close.
 
@@ -242,7 +242,46 @@
     return res0;
   }
 
-    // ---------- numbers check: are these the numbers MixOra itself shows? ----------
+    // ---------- the whole picture, as one block of text for the model ----------
+  function overallText(data, out) {
+    var c = (out && out.counts) || {}, m = data.__meta || {};
+    var sets = (data.sets || []).slice(), sps = data.specimens || [], mixes = data.mixes || [], pours = data.pours || [];
+    var byId = {}, bySet = {};
+    mixes.forEach(function (x) { byId[x.id] = x; });
+    sps.forEach(function (s) { (bySet[s.set_id] = bySet[s.set_id] || []).push(s); });
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var withRes = [], overdue = [], below90 = 0, belowGrade = 0;
+    sets.sort(function (a, b) { return key(a) < key(b) ? -1 : 1; });
+    sets.forEach(function (s) {
+      var mix = byId[s.mix_id] || {}, g = parseFloat(mix.grade);
+      var v = (bySet[s.id] || []).filter(function (x) { return !x.excluded && parseInt(x.age_days, 10) === 28 && x.strength_mpa != null; }).map(function (x) { return x.strength_mpa; });
+      var open = (bySet[s.id] || []).filter(function (x) { return parseInt(x.age_days, 10) === 28 && x.strength_mpa == null; }).length;
+      var r = cubeAvg(v);
+      if (r != null) {
+        if (isFinite(g)) { if (r < g * 0.9) below90++; if (r < g) belowGrade++; }
+        withRes.push((s.label || s.id) + ' · ' + (s.date || '-') + ' · ' + L('رتبة ', 'grade ') + (isFinite(g) ? f(g, 0) : '-')
+          + ' · ' + L('نتيجة ', 'result ') + f(r, 1) + ' MPa (' + f(r * KG, 0) + ' ' + L('كجم/سم²', 'kg/cm²') + ')'
+          + ' · ' + L('م/أ ', 'w/c ') + (mix.wc != null ? f(mix.wc, 2) : '-') + ' · ' + L('أسمنت ', 'cement ') + (mix.cement_kg != null ? f(mix.cement_kg, 0) : '-'));
+      } else if (open && s.date) {
+        var due = new Date(s.date + 'T00:00:00'); due.setDate(due.getDate() + 28);
+        if (due < today) overdue.push((s.label || s.id) + ' · ' + s.date + ' · ' + L('مكعبات فاضية ', 'open cubes ') + open);
+      }
+    });
+    var lines = [];
+    lines.push(L('الأرقام', 'Counts') + ': ' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours'));
+    lines.push(L('المصدر', 'Source') + ': ' + (m.file ? L('ملف ', 'file ') : '') + (m.db || '') + (m.version ? ' · v' + m.version : '') + (m.exported_at ? ' · ' + L('تصدير ', 'exported ') + String(m.exported_at).slice(0, 10) : ''));
+    lines.push(L('نتايج تحت ٩٠٪ من الرتبة', 'Results under 90% of grade') + ': ' + below90 + ' · ' + L('تحت الرتبة', 'under grade') + ': ' + belowGrade + ' · ' + L('عينات مستحقة من غير نتيجة', 'overdue sets with no result') + ': ' + overdue.length);
+    if (withRes.length) lines.push('', L('العينات اللي عليها نتايج', 'Sets with results') + ':', withRes.slice(0, 20).map(function (x) { return '- ' + x; }).join('\n'));
+    if (overdue.length) lines.push('', L('عينات مستحقة', 'Overdue sets') + ':', overdue.slice(0, 10).map(function (x) { return '- ' + x; }).join('\n'));
+    var iss = (out && out.issues) || [];
+    if (iss.length) lines.push('', L('الملاحظات المفتوحة', 'Open findings') + ' (' + iss.length + '):', iss.slice(0, 10).map(function (it) { return '- ' + it.title + ' — ' + (it.why || ''); }).join('\n'));
+    if (pours.length) lines.push('', L('الصبّات', 'Pours') + ':', pours.slice(0, 8).map(function (p) {
+      return '- ' + (p.pour_no || p.id) + ' · ' + L('حجم ', 'volume ') + f(parseFloat(p.vol), 1) + ' م³ · ' + L('هدر مُدخل ', 'entered waste ') + (p.waste_pct != null ? f(parseFloat(p.waste_pct), 1) + '٪' : '-');
+    }).join('\n'));
+    return lines.join('\n');
+  }
+
+  // ---------- numbers check: are these the numbers MixOra itself shows? ----------
   function dayOf(v) {
     var s = String(v == null ? '' : v).slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
@@ -306,7 +345,7 @@
         ? L('الأرقام دي من ملف النسخة الاحتياطية، مش من ذاكرة المتصفح. لو بيانات ميكسورا اتغيرت، نزّل نسخة جديدة واقرأها هنا.', 'These numbers come from the backup file, not from browser storage. If MixOra changed, download a fresh backup and read it here.')
         : L('الأرقام لسه مش زي ميكسورا؟ نزّل نسخة ميكسورا الاحتياطية (المزيد ← النسخة الاحتياطية ← تنزيل) واقرأها هنا:', 'Numbers still differ from MixOra? Download a MixOra backup (More - Backup - Download) and read it here:')) + '</div>'
       + '<label class="btn sec small" style="display:inline-block">' + (m.file ? L('غيّر الملف', 'Change the file') : L('اقرأ نسخة ميكسورا', 'Read a MixOra backup'))
-      + '<input type="file" id="mxBkFile" accept=".json,application/json" style="display:none"></label>'
+      + '<input type="file" id="mxBkFile" accept="*/*" style="display:none"></label>'
       + (m.file ? ' <button class="btn sec small" id="mxBkClear" type="button">' + L('امسح الملف واقرأ من المتصفح', 'Clear the file and read the browser') + '</button>' : '')
       + '<div id="mxBkMsg" class="muted" style="display:none;color:#b42318;margin-top:6px"></div>'
       + '</div>'
@@ -368,8 +407,12 @@
 
   function paint(data) {
     busy = false;
-    var out = diagnose(data), c = out.counts;
     var mm = data.__meta || {};
+    var out = diagnose(data), c = out.counts;
+    out.source = mm.file
+      ? { kind: 'file', label: mm.db + (mm.exported_at ? ' · ' + L('تصدير ', 'exported ') + String(mm.exported_at).slice(0, 10) : '') }
+      : { kind: 'db', label: (mm.db || '') + (mm.version ? ' · v' + mm.version : '') + ' · ' + (mm.rows || 0) + L(' صف', ' rows') };
+    out.overall = overallText(data, out);
     var banner = '';
     if (mm.file) {
       banner = '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;background:#fffaeb;border-radius:8px">'
@@ -415,7 +458,7 @@
     }
     html += '<div style="margin-top:10px">'
       + '<label class="btn sec small" style="display:inline-block">' + L('اقرأ نسخة ميكسورا الاحتياطية', 'Read a MixOra backup')
-      + '<input type="file" id="mxBkFile" accept=".json,application/json" style="display:none"></label>'
+      + '<input type="file" id="mxBkFile" accept="*/*" style="display:none"></label>'
       + ' <button class="btn" id="mxRetry" type="button">' + L('إعادة المحاولة', 'Try again') + '</button></div>';
     showMsg(html);
     wire();
@@ -469,5 +512,5 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && isMx()) render(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { watchTabs(); if (isMx()) render(); });
   else { watchTabs(); if (isMx()) render(); }
-  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose, fromBackup: fromBackup, storedFile: storedFile, clearFile: clearFile, version: '0.10.2' };
+  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose, fromBackup: fromBackup, storedFile: storedFile, clearFile: clearFile, version: '0.10.4' };
 })();
