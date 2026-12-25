@@ -1,8 +1,8 @@
-/* MDiRa v0.9.8 — a fresh path so no cache can hold an older build.
+/* MDiRa v0.9.8.1 — a fresh path so no cache can hold an older build.
    Shows the version on screen, and takes a new worker immediately when one shows up. */
 (function () {
   'use strict';
-  var VER = 'v0.9.8';
+  var VER = 'v0.9.8.1';
   function paint() {
     var b = document.getElementById('verBtn');
     if (b && b.textContent !== '\u21bb ' + VER) b.textContent = '\u21bb ' + VER;
