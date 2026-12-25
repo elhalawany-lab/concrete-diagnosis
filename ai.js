@@ -1,4 +1,4 @@
-/* MDiRa AI analysis (v0.9.7)
+/* MDiRa AI analysis (v0.9.8)
    The key lives only in this browser (localStorage) and is never printed to the console or the page.
    The model receives the numbers shown on screen as text; it cannot add or recompute a value. */
 (function () {
@@ -40,6 +40,18 @@
       + '\n' + L('البيانات', 'Data') + ':\n' + summary(ctx)
       + '\n\n' + L('المطلوب: (١) الأسباب المرجّحة مرتبة من الأقرب للأبعد. (٢) خطة تصحيح عملية بالخطوات. (٣) البيانات الناقصة اللي محتاجها عشان تحكم صح. متكررش الأرقام كلها، وعلق على اللي يخصها بس.',
         'Give: (1) likely causes, most likely first. (2) a practical correction plan. (3) the data you would need to judge properly. Do not repeat all the numbers.');
+  }
+
+  // the whole picture, not one set: counts, results against the mix design, overdue sets, open findings
+  function promptAll(out) {
+    var src = (out && out.source && out.source.label) ? out.source.label : '';
+    return (L(
+      'انت مهندس جودة خرسانة. اللي جاي ملخص بيانات ميكسورا كلها، مش عينة واحدة. رد بالعربي المصري، مختصر، ومفيش أي رقم من عندك: استخدم بس الأرقام اللي في البيانات.',
+      'You are a concrete quality engineer. Below is the whole MixOra picture, not a single set. Answer in Egyptian Arabic, briefly, and never invent a number: use only the numbers given.'))
+      + '\n\n' + L('مصدر الأرقام', 'Numbers from') + ': ' + src
+      + '\n\n' + L('البيانات', 'Data') + ':\n' + ((out && out.overall) ? out.overall : '')
+      + '\n\n' + L('المطلوب: (١) تقييم عام سريع لوضع الخرسانة دلوقتي. (٢) أهم ٣ أسباب محتملة مرتبة من الأقرب للأبعد. (٣) خطة تصحيح عملية بالخطوات. (٤) البيانات الناقصة اللي محتاجها عشان تحكم صح. متكررش الأرقام كلها.',
+        'Give: (1) a quick overall read of where the concrete stands. (2) the top three likely causes, most likely first. (3) a practical correction plan. (4) the data you would need to judge properly. Do not repeat all the numbers.');
   }
 
   function call(provider, key, text) {
@@ -145,9 +157,30 @@
     var box = document.createElement('div');
     box.id = 'mxAiBlock';
     box.className = 'card';
-    box.innerHTML = settingsHtml() + '<style>.aiMd .aiH{font-weight:700;margin:10px 0 4px}.aiMd p{margin:0 0 8px;line-height:1.7}.aiMd ul,.aiMd ol{margin:0 0 8px;padding-inline-start:20px}.aiMd li{margin:0 0 4px;line-height:1.6}.aiMd b{font-weight:700}</style>' + '<div id="aiOut" class="note" style="margin-top:10px"></div>';
+    var allLabel = L('تحليل بالـAI للصورة الكاملة', 'Analyse the whole picture with AI');
+    box.innerHTML = '<div style="margin-bottom:12px">'
+      + '<button class="btn block" id="aiAll" type="button">' + (hasKey() ? allLabel : L('ضيف مفتاح من الإعدادات', 'Add a key in settings')) + '</button>'
+      + '<div class="note" id="aiAllSrc"></div>'
+      + '<div id="aiAllOut" class="note" style="margin-top:10px"></div></div>'
+      + settingsHtml() + '<style>.aiMd .aiH{font-weight:700;margin:10px 0 4px}.aiMd p{margin:0 0 8px;line-height:1.7}.aiMd ul,.aiMd ol{margin:0 0 8px;padding-inline-start:20px}.aiMd li{margin:0 0 4px;line-height:1.6}.aiMd b{font-weight:700}</style>' + '<div id="aiOut" class="note" style="margin-top:10px"></div>';
     host.appendChild(box);
     wireSettings(box);
+    var allBtn = box.querySelector('#aiAll'), allOut = box.querySelector('#aiAllOut'), allSrc = box.querySelector('#aiAllSrc');
+    if (allSrc) allSrc.textContent = (out.source && out.source.label) ? L('هيشتغل على: ', 'Will use: ') + out.source.label : '';
+    if (allBtn) allBtn.onclick = function (ev) {
+      ev.preventDefault();
+      if (!hasKey()) { var s = box.querySelector('#mxAiSet'); if (s) { s.open = true; s.scrollIntoView({ block: 'center' }); } return; }
+      var c = cfg();
+      allBtn.disabled = true; allBtn.textContent = L('بيحلل…', 'Analysing…');
+      if (allOut) allOut.innerHTML = '';
+      call(c.provider, c.key, promptAll(out)).then(function (txt) {
+        if (allOut) allOut.innerHTML = '<div class="muted" style="margin-bottom:6px">' + L('المصدر: ', 'Source: ') + esc((out.source && out.source.label) || '') + '</div><div class="aiMd">' + mdToHtml(txt) + '</div>';
+        allBtn.disabled = false; allBtn.textContent = allLabel;
+      }).catch(function (e) {
+        if (allOut) allOut.textContent = L('فشل التحليل: ', 'Analysis failed: ') + (e && e.message ? e.message : '');
+        allBtn.disabled = false; allBtn.textContent = allLabel;
+      });
+    };
     var issues = host.querySelectorAll('details.mxIssue');
     Array.prototype.forEach.call(issues, function (det, i) {
       if (det.querySelector('.aiBtn')) return;
@@ -172,5 +205,6 @@
       det.appendChild(b);
     });
   };
-  window.MDAI = { hasKey: hasKey, cfg: cfg, prompt: prompt, summary: summary, PROVIDERS: PROVIDERS };
+  window.MDAI = { hasKey: hasKey, cfg: cfg, prompt: prompt, promptAll: promptAll, summary: summary, PROVIDERS: PROVIDERS };
 })();
+
