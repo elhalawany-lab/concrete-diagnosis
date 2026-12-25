@@ -114,6 +114,30 @@
   }
 
   // ---------- analysis on the MixOra screen ----------
+  // markdown-lite for the model reply: **bold**, ## heading, - / 1. lists, blank lines -> spacing
+  function mdToHtml(t) {
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var inline = function (s) {
+      return esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
+    };
+    var lines = String(t == null ? '' : t).replace(/\r/g, '').split('\n');
+    var html = '', list = null;
+    var close = function () { if (list) { html += '</' + list + '>'; list = null; } };
+    lines.forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { close(); return; }
+      var h = line.match(/^#{1,6}\s+(.*)$/) || line.match(/^\*\*([^*]+)\*\*:?$/);
+      if (h) { close(); html += '<div class="aiH">' + inline(h[1]) + '</div>'; return; }
+      var ol = line.match(/^([0-9]+|[٠-٩]+)[.)\-]\s+(.*)$/);
+      if (ol) { if (list !== 'ol') { close(); html += '<ol>'; list = 'ol'; } html += '<li>' + inline(ol[2]) + '</li>'; return; }
+      var ul = line.match(/^[-*•]\s+(.*)$/);
+      if (ul) { if (list !== 'ul') { close(); html += '<ul>'; list = 'ul'; } html += '<li>' + inline(ul[1]) + '</li>'; return; }
+      close(); html += '<p>' + inline(line) + '</p>';
+    });
+    close();
+    return html;
+  }
+
   window.MDAI_enhance = function (host, out) {
     if (!host || !out) return;
     var old = host.querySelector('#mxAiBlock');
@@ -121,7 +145,7 @@
     var box = document.createElement('div');
     box.id = 'mxAiBlock';
     box.className = 'card';
-    box.innerHTML = settingsHtml() + '<div id="aiOut" class="note" style="margin-top:10px"></div>';
+    box.innerHTML = settingsHtml() + '<style>.aiMd .aiH{font-weight:700;margin:10px 0 4px}.aiMd p{margin:0 0 8px;line-height:1.7}.aiMd ul,.aiMd ol{margin:0 0 8px;padding-inline-start:20px}.aiMd li{margin:0 0 4px;line-height:1.6}.aiMd b{font-weight:700}</style>' + '<div id="aiOut" class="note" style="margin-top:10px"></div>';
     host.appendChild(box);
     wireSettings(box);
     var issues = host.querySelectorAll('details.mxIssue');
@@ -138,7 +162,7 @@
         var c = cfg(), outEl = host.querySelector('#aiOut');
         b.disabled = true; b.textContent = L('بيحلل…', 'Analysing…');
         call(c.provider, c.key, prompt(it.ctx, it)).then(function (txt) {
-          outEl.textContent = txt; outEl.scrollIntoView({ block: 'start' });
+          outEl.innerHTML = '<div class="aiMd">' + mdToHtml(txt) + '</div>'; outEl.scrollIntoView({ block: 'start' });
           b.disabled = false; b.textContent = L('تحليل بالـAI', 'Analyse with AI');
         }).catch(function (e) {
           outEl.textContent = L('فشل التحليل: ', 'Analysis failed: ') + (e && e.message ? e.message : '');
