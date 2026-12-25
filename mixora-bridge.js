@@ -1,4 +1,4 @@
-/* MDiRa ↔ MixOra bridge (v0.10.1)
+/* MDiRa ↔ MixOra bridge (v0.10.2)
    Read-only view of the MixOra database on the same origin (elhalawany-lab.github.io).
    It never upgrades the database and never writes to it: open without a version, read, close.
 
@@ -12,6 +12,7 @@
   'use strict';
   var DB = 'mixora-go';
   var CHOSEN = 'cdx-mxdb';
+  var FILEKEY = 'cdx-mxfile'; // a MixOra backup the user picked, kept across reloads
   // every database name a MixOra build has ever used; probed without creating anything
   var KNOWN = ['mixora-go', 'mixora', 'mixora-go-legacy', 'MixOra', 'mixora-db', 'mixora-go-v6'];
   var L = function (ar, en) { return (localStorage.getItem('cdx-lang') === 'en') ? en : ar; };
@@ -109,7 +110,20 @@
   }
 
   // ---------- the same data, from a MixOra backup file ----------
-  // MixOra: المزيد ← النسخة الاحتياطية ← تنزيل ينتج {app:'mixora-backup', version, tables:{...}}
+  // MixOra: المزيد ← النسخة الاحتياطية ← تنزيل ينتج {app:'mixora-backup', version, exported_at, tables:{...}}
+  function dataFromBackup(j, name) {
+    if (!j || !j.tables || typeof j.tables !== 'object') return null;
+    var t = j.tables, data = {}, rows = 0, keys = Object.keys(t);
+    keys.forEach(function (k) { if (Array.isArray(t[k])) rows += t[k].length; });
+    if (!keys.length) return null;
+    STORES.concat(['ncrs', 'equipment', 'receiving', 'plants', 'moisture']).forEach(function (k) { data[k] = Array.isArray(t[k]) ? t[k] : []; });
+    data.__meta = {
+      db: name || 'backup.json', file: true, version: j.version, rows: rows, stores: keys,
+      exported_at: j.exported_at || null, candidates: [], failed: [], others: [], support: true
+    };
+    return data;
+  }
+
   function fromBackup(file) {
     return new Promise(function (res) {
       var rd = new FileReader();
@@ -117,16 +131,31 @@
       rd.onload = function () {
         var j = null;
         try { j = JSON.parse(String(rd.result || '')); } catch (e) { res(null); return; }
-        if (!j || !j.tables || typeof j.tables !== 'object') { res(null); return; }
-        var t = j.tables, data = {}, rows = 0, keys = Object.keys(t);
-        keys.forEach(function (k) { if (Array.isArray(t[k])) rows += t[k].length; });
-        STORES.concat(['ncrs', 'equipment', 'receiving', 'plants', 'moisture']).forEach(function (k) { data[k] = Array.isArray(t[k]) ? t[k] : []; });
-        data.__meta = { db: file && file.name ? file.name : 'backup', file: true, version: j.version, rows: rows, stores: keys, candidates: [], failed: [], others: [], support: true };
-        res(data);
+        var d = dataFromBackup(j, (file && file.name) || 'backup.json');
+        if (!d) { res(null); return; }
+        try {
+          localStorage.setItem(FILEKEY, JSON.stringify({ name: (file && file.name) || 'backup.json', saved_at: new Date().toISOString(), payload: j }));
+        } catch (e) { /* quota: still usable for this view */ }
+        res(d);
       };
       rd.readAsText(file);
     });
   }
+
+  // the file the user picked earlier, kept so the numbers survive a reload
+  function storedFile() {
+    var raw = null;
+    try { raw = localStorage.getItem(FILEKEY); } catch (e) { return null; }
+    if (!raw) return null;
+    var o = null;
+    try { o = JSON.parse(raw); } catch (e) { return null; }
+    if (!o || !o.payload) return null;
+    var d = dataFromBackup(o.payload, o.name);
+    if (d) d.__meta.saved_at = o.saved_at || null;
+    return d;
+  }
+
+  function clearFile() { try { localStorage.removeItem(FILEKEY); } catch (e) {} }
 
 // ---------- the same rules MixOra judges with ----------
   function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
@@ -240,6 +269,7 @@
       + '<div class="muted" style="margin:6px 0">' + L('قارنها بأرقام ميكسورا: المزيد ← النسخة الاحتياطية (بتطبع عدد كل جدول).', 'Compare with MixOra: More - Backup (it prints every table count).') + '</div>'
       + '<table style="width:100%;font-size:13px;border-collapse:collapse">'
       + row(L('المصدر', 'Source'), (m.file ? L('ملف ', 'file ') : '') + esc(m.db || DB) + (m.version ? ' · v' + m.version : '') + ' · ' + (m.rows || 0) + L(' صف', ' rows'))
+      + (m.file && m.exported_at ? row(L('تاريخ التصدير', 'Exported'), esc(String(m.exported_at).slice(0, 10))) : '')
       + row(L('آخر تحديث', 'Last update'), last ? last.to : '-')
       + row(L('الجداول المقروءة', 'Stores read'), esc((m.stores || []).join(', ') || '-'))
       + row(L('خلطات', 'Mixes'), c.mixes) + row(L('عينات', 'Sets'), c.sets) + row(L('مكعبات', 'Cubes'), c.cubes)
@@ -272,10 +302,13 @@
       if (others.length) html += '<div class="muted" style="margin:8px 0 4px">' + L('قواعد تانية على المتصفح: ', 'Other databases in this browser: ') + esc(others.join(' · ')) + '</div>';
     }
     html += '<div style="margin-top:10px;border-top:1px solid #e4e7ec;padding-top:8px">'
-      + '<div class="muted" style="margin-bottom:6px">' + L('الأرقام لسه مش زي ميكسورا؟ نزّل نسخة ميكسورا الاحتياطية (المزيد ← النسخة الاحتياطية ← تنزيل) واقرأها هنا:', 'Numbers still differ from MixOra? Download a MixOra backup (More - Backup - Download) and read it here:') + '</div>'
-      + '<label class="btn sec small" style="display:inline-block">' + L('اقرأ نسخة ميكسورا', 'Read a MixOra backup')
+      + '<div class="muted" style="margin-bottom:6px">' + (m.file
+        ? L('الأرقام دي من ملف النسخة الاحتياطية، مش من ذاكرة المتصفح. لو بيانات ميكسورا اتغيرت، نزّل نسخة جديدة واقرأها هنا.', 'These numbers come from the backup file, not from browser storage. If MixOra changed, download a fresh backup and read it here.')
+        : L('الأرقام لسه مش زي ميكسورا؟ نزّل نسخة ميكسورا الاحتياطية (المزيد ← النسخة الاحتياطية ← تنزيل) واقرأها هنا:', 'Numbers still differ from MixOra? Download a MixOra backup (More - Backup - Download) and read it here:')) + '</div>'
+      + '<label class="btn sec small" style="display:inline-block">' + (m.file ? L('غيّر الملف', 'Change the file') : L('اقرأ نسخة ميكسورا', 'Read a MixOra backup'))
       + '<input type="file" id="mxBkFile" accept=".json,application/json" style="display:none"></label>'
-      + (m.file ? ' <button class="btn sec small" id="mxBkBack" type="button">' + L('ارجع للقراءة من المتصفح', 'Back to the browser read') + '</button>' : '')
+      + (m.file ? ' <button class="btn sec small" id="mxBkClear" type="button">' + L('امسح الملف واقرأ من المتصفح', 'Clear the file and read the browser') + '</button>' : '')
+      + '<div id="mxBkMsg" class="muted" style="display:none;color:#b42318;margin-top:6px"></div>'
       + '</div>'
       + '<button class="btn sec small" id="mxNumsReload" type="button" style="margin-top:8px">' + L('اقرأ تاني', 'Read again') + '</button></details>';
     return html;
@@ -318,12 +351,17 @@
       var file = fi.files && fi.files[0];
       if (!file) return;
       fromBackup(file).then(function (d) {
-        if (d) { fromFile = d; paint(d); }
-        else { alert(L('الملف ده مش نسخة ميكسورا.', 'That file is not a MixOra backup.')); }
+        if (d) { fromFile = d; paint(d); return; }
+        var nm = String(file.name || '').toLowerCase();
+        var msg = /[.](xlsx|xls|csv)$/.test(nm)
+          ? L('الملف ده Excel. مديرا بيقرا ملف JSON من ميكسورا: المزيد ← النسخ الاحتياطي الكامل ← «نسخة احتياطية كاملة» (اسمه mixora-full-backup-….json).', 'That is an Excel file. MDiRa reads the JSON backup: More - Full backup - Full backup (mixora-full-backup-….json).')
+          : L('الملف «' + (file.name || '') + '» مش نسخة ميكسورا. المتوقع ملف JSON من ميكسورا: المزيد ← النسخ الاحتياطي الكامل ← «نسخة احتياطية كاملة».', 'The file “' + (file.name || '') + '” is not a MixOra backup. Expected the JSON from MixOra: More - Full backup - Full backup.');
+        var el = document.getElementById('mxBkMsg');
+        if (el) { el.textContent = msg; el.style.display = ''; }
       });
     };
-    var bb = document.getElementById('mxBkBack');
-    if (bb) bb.onclick = function () { fromFile = null; render(); };
+    var bb = document.getElementById('mxBkClear');
+    if (bb) bb.onclick = function () { clearFile(); fromFile = null; render(); };
     var rt = document.getElementById('mxRetry');
     if (rt) rt.onclick = function () { fromFile = null; render(); };
   }
@@ -331,7 +369,17 @@
   function paint(data) {
     busy = false;
     var out = diagnose(data), c = out.counts;
+    var mm = data.__meta || {};
+    var banner = '';
+    if (mm.file) {
+      banner = '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;background:#fffaeb;border-radius:8px">'
+        + '<b>' + L('المصدر: ملف نسخة احتياطية', 'Source: a backup file') + '</b> — ' + esc(mm.db)
+        + (mm.exported_at ? ' · ' + L('تصدير ', 'exported ') + esc(String(mm.exported_at).slice(0, 10)) : '')
+        + (mm.saved_at ? ' · ' + L('محفوظ في المتصفح ', 'kept in this browser ') + esc(String(mm.saved_at).slice(0, 10)) : '')
+        + '<br><span class="muted">' + L('الأرقام دي من الملف، مش من ذاكرة المتصفح.', 'These numbers come from the file, not from browser storage.') + '</span></div>';
+    }
     var html = head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis'))
+      + banner
       + '<p class="muted">' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours') + '</p>'
       + numbersCard(data, c);
     if (!out.issues.length) {
@@ -342,7 +390,7 @@
         var cls = it.sev >= 3 ? 'bad' : it.sev === 2 ? 'warn' : 'info';
         html += '<details class="mxIssue"' + (i === 0 ? ' open' : '') + '><summary><span class="pill ' + cls + '">' + (it.sev >= 3 ? L('عالي', 'high') : it.sev === 2 ? L('متوسط', 'medium') : L('منخفض', 'low')) + '</span> ' + esc(it.title) + '</summary>'
           + '<p><b>' + L('السبب المرجّح', 'Likely cause') + ':</b> ' + esc(it.why) + '</p>'
-          + '<p><b>' + L('الحل المقترح', 'Suggested fix') + ':</b> ' + esc(it.fix) + '</p></details>';
+          + '<p><b>الحل المقترح</b> ' + esc(it.fix) + '</p></details>';
       });
     }
     html += '<p class="muted" style="margin-top:10px">' + L('قراءة فقط — مديرا مش بيكتب في بيانات ميكسورا.', 'Read-only - MDiRa never writes to MixOra data.') + '</p>';
@@ -377,6 +425,8 @@
     if (!isMx()) return;
     var h = ensureHost(); h.style.display = ''; hideNative(true);
     if (fromFile) { paint(fromFile); return; }
+    var f = storedFile();
+    if (f) { paint(f); return; }
     if (busy) return;
     busy = true;
     showMsg(head(L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis')) + '<p class="muted">' + L('بيقرأ من بيانات ميكسورا على نفس الجهاز…', 'Reading the MixOra data on this device…') + '</p>');
@@ -419,5 +469,5 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && isMx()) render(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { watchTabs(); if (isMx()) render(); });
   else { watchTabs(); if (isMx()) render(); }
-  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose, fromBackup: fromBackup, version: '0.10.1' };
+  window.MXBRIDGE = { readAll: readAll, diagnose: diagnose, fromBackup: fromBackup, storedFile: storedFile, clearFile: clearFile, version: '0.10.2' };
 })();
