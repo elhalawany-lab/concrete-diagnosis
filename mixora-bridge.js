@@ -10,34 +10,57 @@
   var KG = 10.1971621;
 
   // ---------- read (no version, no upgrade, no write) ----------
-  function dbExists() {
-    if (!indexedDB.databases) return Promise.resolve(true); // older browser: try and see
-    return indexedDB.databases().then(function (l) { return (l || []).some(function (d) { return d.name === DB; }); }).catch(function () { return true; });
+  var STORES = ['mixes', 'sets', 'specimens', 'pours', 'pourlogs'];
+  // every MixOra database the browser has (a legacy build or a second install can leave another one behind)
+  function listDbs() {
+    if (!indexedDB.databases) return Promise.resolve([{ name: DB }]);
+    return indexedDB.databases().then(function (l) {
+      var names = (l || []).map(function (d) { return d && d.name; }).filter(function (n) { return n && /mixora/i.test(n); });
+      if (names.indexOf(DB) < 0) names.push(DB);
+      return names.map(function (n) { return { name: n }; });
+    }).catch(function () { return [{ name: DB }]; });
+  }
+  function readOne(name) {
+    return new Promise(function (res) {
+      var rq;
+      try { rq = indexedDB.open(name); } catch (e) { res(null); return; }
+      rq.onerror = function () { res(null); };
+      rq.onblocked = function () { res(null); };
+      rq.onsuccess = function () {
+        var db = rq.result;
+        try {
+          var want = STORES.filter(function (n) { return db.objectStoreNames.contains(n); });
+          if (!want.length) { try { db.close(); } catch (e) {} res(null); return; }
+          var tx = db.transaction(want, 'readonly'), out = {};
+          var finish = function () {
+            try { db.close(); } catch (e) {}
+            var rows = 0; want.forEach(function (n) { rows += (out[n] || []).length; });
+            out.__meta = { db: name, version: db.version, stores: want.slice(), rows: rows };
+            res(out);
+          };
+          want.forEach(function (nm) {
+            var g = tx.objectStore(nm).getAll();
+            g.onsuccess = function () { out[nm] = g.result || []; };
+            g.onerror = function () { out[nm] = []; };
+          });
+          // close only after the transaction commits: closing mid-transaction aborts the reads
+          tx.oncomplete = finish;
+          tx.onabort = function () { try { db.close(); } catch (e) {} res(null); };
+        } catch (e) { try { db.close(); } catch (e2) {} res(null); }
+      };
+    });
   }
   function readAll() {
-    return dbExists().then(function (has) {
-      if (!has) return { empty: true, missing: true };
-      return new Promise(function (res) {
-        var rq;
-        try { rq = indexedDB.open(DB); } catch (e) { res({ empty: true, missing: true }); return; }
-        rq.onerror = function () { res({ empty: true, missing: true }); };
-        rq.onsuccess = function () {
-          var db = rq.result;
-          try {
-            var want = ['mixes', 'sets', 'specimens', 'pours'].filter(function (n) { return db.objectStoreNames.contains(n); });
-            if (!want.length) { db.close(); res({ empty: true }); return; }
-            var tx = db.transaction(want, 'readonly'), out = {};
-            var finish = function (v) { try { db.close(); } catch (e) {} res(v); };
-            want.forEach(function (nm) {
-              var g = tx.objectStore(nm).getAll();
-              g.onsuccess = function () { out[nm] = g.result || []; };
-              g.onerror = function () { out[nm] = []; };
-            });
-            // close only after the transaction commits: closing mid-transaction aborts the reads
-            tx.oncomplete = function () { finish(out); };
-            tx.onabort = function () { finish({ empty: true }); };
-          } catch (e) { try { db.close(); } catch (e2) {} res({ empty: true }); }
-        };
+    return listDbs().then(function (list) {
+      return Promise.all(list.map(function (d) { return readOne(d.name); })).then(function (res) {
+        var found = res.filter(Boolean);
+        if (!found.length) return { empty: true, missing: true, candidates: [] };
+        // pick the database that actually holds the records (never by name alone)
+        found.sort(function (a, b) { return (b.__meta.rows || 0) - (a.__meta.rows || 0); });
+        var best = found[0];
+        best.__meta.candidates = found.map(function (d) { return { db: d.__meta.db, version: d.__meta.version, rows: d.__meta.rows }; });
+        if (!best.__meta.rows) best.empty = true;
+        return best;
       });
     });
   }
@@ -127,6 +150,54 @@
     return res0;
   }
 
+  // ---------- numbers check: are these the numbers MixOra itself shows? ----------
+  function dayOf(v) {
+    var s = String(v == null ? '' : v).slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  }
+  function span(list, fields) {
+    var ds = [];
+    (list || []).forEach(function (r) {
+      for (var i = 0; i < fields.length; i++) { var d = dayOf(r[fields[i]]); if (d) { ds.push(d); break; } }
+    });
+    if (!ds.length) return null;
+    ds.sort();
+    return { from: ds[0], to: ds[ds.length - 1] };
+  }
+  function numbersCard(data, c) {
+    var m = data.__meta || {}, cands = m.candidates || [];
+    var ss = span(data.sets, ['date', 'created_at']);
+    var sp = span(data.specimens, ['created_at']);
+    var pp = span(data.pours, ['date', 'created_at']);
+    var all = (data.sets || []).concat(data.specimens || [], data.pours || [], data.mixes || [], data.pourlogs || []);
+    var last = span(all, ['updated_at', 'created_at']);
+    var pl = (data.pourlogs || []).length;
+    var row = function (k, v) { return '<tr><td style="padding:2px 6px;color:#667085">' + k + '</td><td style="padding:2px 6px;font-weight:700">' + v + '</td></tr>'; };
+    var html = '<details class="mxNums" style="margin:10px 0"><summary style="cursor:pointer"><b>' + L('فحص الأرقام — دي أرقام ميكسورا؟', 'Numbers check - are these MixOra numbers?') + '</b></summary>'
+      + '<div class="muted" style="margin:6px 0">' + L('قارنها بأرقام ميكسورا: المزيد ← النسخة الاحتياطية (بتطبع عدد كل جدول). لو الأرقام مختلفة، يبقى مديرا فاتح قاعدة أو متصفح تاني.', 'Compare with MixOra: More - Backup (it prints every table count). If the numbers differ, MDiRa is reading another database or another browser.') + '</div>'
+      + '<table style="width:100%;font-size:13px;border-collapse:collapse">'
+      + row(L('القاعدة', 'Database'), esc(m.db || DB) + (m.version ? ' · v' + m.version : '') + ' · ' + (m.rows || 0) + L(' صف', ' rows'))
+      + row(L('آخر تحديث', 'Last update'), last ? last.to : '-')
+      + row(L('الجداول المقروءة', 'Stores read'), esc((m.stores || []).join(', ') || '-'))
+      + row(L('خلطات', 'Mixes'), c.mixes) + row(L('عينات', 'Sets'), c.sets) + row(L('مكعبات', 'Cubes'), c.cubes)
+      + row(L('صبّات', 'Pours'), c.pours) + row(L('سجل صبّات', 'Pour log'), pl)
+      + row(L('نتايج ٢٨ يوم', '28-day results'), c.results)
+      + row(L('أقدم عينة', 'Oldest set'), ss ? ss.from : '-')
+      + row(L('أحدث عينة', 'Newest set'), ss ? ss.to : '-')
+      + row(L('أحدث مكعب مسجّل', 'Newest cube'), sp ? sp.to : '-')
+      + row(L('أقدم صبّة', 'Oldest pour'), pp ? pp.from : '-')
+      + row(L('أحدث صبّة', 'Newest pour'), pp ? pp.to : '-')
+      + '</table>';
+    if (cands.length > 1) {
+      html += '<div class="muted" style="margin:8px 0 4px">' + L('قواعد ميكسورا على المتصفح ده (اختار الأكبر):', 'MixOra databases in this browser (largest picked):') + '</div>'
+        + '<table style="width:100%;font-size:13px;border-collapse:collapse">'
+        + cands.map(function (d) { return row(esc(d.db) + ' · v' + d.version, d.rows + L(' صف', ' rows') + (d.db === m.db ? ' ✓' : '')); }).join('')
+        + '</table>';
+    }
+    html += '<button class="btn sec small" id="mxNumsReload" type="button" style="margin-top:8px">' + L('اقرأ تاني', 'Read again') + '</button></details>';
+    return html;
+  }
+
   // ---------- screen ----------
   var host = null, busy = false;
   function ensureHost() {
@@ -168,7 +239,8 @@
       var out = diagnose(data);
       var c = out.counts;
       var html = '<h2>' + L('ميكسورا — التشخيص التلقائي', 'MixOra - automatic diagnosis') + '</h2>'
-        + '<p class="muted">' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours') + '</p>';
+        + '<p class="muted">' + c.mixes + ' ' + L('خلطة', 'mixes') + ' · ' + c.sets + ' ' + L('عينة', 'sets') + ' · ' + c.cubes + ' ' + L('مكعب', 'cubes') + ' · ' + c.results + ' ' + L('نتيجة ٢٨ يوم', '28-day results') + ' · ' + c.pours + ' ' + L('صبّة', 'pours') + '</p>'
+        + numbersCard(data, c);
       if (!out.issues.length) {
         html += '<p><b>' + L('مفيش مشاكل مفتوحة في البيانات الحالية.', 'No open issues in the current data.') + '</b></p>';
       } else {
@@ -182,6 +254,7 @@
       }
       html += '<p class="muted" style="margin-top:10px">' + L('قراءة فقط — مديرا مش بيكتب في بيانات ميكسورا.', 'Read-only - MDiRa never writes to MixOra data.') + '</p>';
       showMsg(html);
+      var rl = document.getElementById('mxNumsReload'); if (rl) rl.onclick = render;
       if (window.MDAI_enhance) { try { window.MDAI_enhance(document.getElementById('mxBridge'), out); } catch (e) {} }
     }).catch(function () {
       busy = false;
